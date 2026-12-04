@@ -1,43 +1,49 @@
 package edu.bu.seatscout
 
-import android.os.Build
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import java.util.Locale
 
 private enum class Section(val label: String) { DISCOVER("Discover"), MAP("Map"), SAVED("Saved") }
 
@@ -46,12 +52,15 @@ private enum class Section(val label: String) { DISCOVER("Discover"), MAP("Map")
 internal fun Browse(
     state: ScoutState,
     favorites: Set<String>,
-    loading: Boolean,
     areas: List<StudyArea>,
-    openArea: (StudyArea) -> Unit
+    loading: Boolean,
+    error: String?,
+    onRetry: () -> Unit,
+    nearby: NearbyLocation,
+    roomMotion: @Composable (String) -> Modifier,
+    onLocate: () -> Unit,
+    openArea: (StudyArea, Boolean) -> Unit
 ) {
-    val campuses = areas.map { it.campus }.filter { it.isNotBlank() }.distinct()
-
     var tab by rememberSaveable { mutableStateOf(Section.DISCOVER) }
     var query by rememberSaveable { mutableStateOf("") }
     var quiet by rememberSaveable { mutableStateOf(false) }
@@ -59,136 +68,174 @@ internal fun Browse(
     var selectedCampus by rememberSaveable { mutableStateOf<String?>(null) }
     var focusedAreaId by rememberSaveable { mutableStateOf<String?>(null) }
     var namedRoom by rememberSaveable { mutableStateOf(false) }
+    var mapFocusRequest by rememberSaveable { mutableIntStateOf(0) }
     val focus = LocalFocusManager.current
-    val search = query.trim()
-    val filtered = search.isNotEmpty() || quiet || power
-    val places = when (tab) {
-        Section.SAVED -> areas.filter { it.id in favorites }
-        Section.MAP -> areas.filter { selectedCampus == null || selectedCampus == it.campus }
-        Section.DISCOVER -> areas.filter { area ->
-            val report = state.reports[area.id]?.takeIf { it.freshAgeMinutes(state.now) != null }
-            listOf(area.name, area.building, area.campus, area.address).any {
-                it.contains(search, ignoreCase = true)
-            } && (!quiet || report?.atmosphere == Atmosphere.QUIET) &&
-                (!power || area.power == "Available")
-        }
-    }
     val density = LocalDensity.current
     val keyboardOpen = WindowInsets.ime.getBottom(density) > 0
-    val scene = rememberGraphicsLayer()
-    val lens = rememberGraphicsLayer()
-    val backdrop = remember(scene, lens) { DockBackdrop(scene, lens) }
-    val glass = backdrop.takeIf { Build.VERSION.SDK_INT >= 31 && !keyboardOpen }
+    val search = query.trim()
+    val filtered = search.isNotEmpty() || quiet || power
+    val campuses = remember(areas) { areas.map { it.campus }.filter { it.isNotBlank() }.distinct() }
+    val distances = remember(nearby.position) {
+        nearby.position?.let { origin -> campusCoordinates.mapValues { origin.distanceMetersTo(it.value) } }.orEmpty()
+    }
+    val tabState = rememberSaveableStateHolder()
+    val glass = rememberGlassScene().takeUnless { keyboardOpen }
     var dockHeight by remember { mutableStateOf(92.dp) }
+
+    fun openMap(campus: String? = null, areaId: String? = null, roomNamed: Boolean = false) {
+        focus.clearFocus()
+        selectedCampus = campus
+        focusedAreaId = areaId
+        namedRoom = roomNamed
+        if (areaId != null) mapFocusRequest++
+        tab = Section.MAP
+    }
+
+    fun resetFilters() {
+        query = ""
+        quiet = false
+        power = false
+        selectedCampus = null
+        focusedAreaId = null
+    }
+
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.fillMaxSize()) {
-            val capture = if (glass != null) Modifier.recordDockBackdrop(glass) else Modifier
-            key(tab) {
-                Page(
-                    capture.safeDrawingPadding().imePadding(),
-                    bottomSpace = if (keyboardOpen) 0.dp else dockHeight + 16.dp
-                ) {
-                    when (tab) {
-                        Section.DISCOVER -> {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("Seat-Scout", color = MaterialTheme.colorScheme.primary,
-                                    style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                                PageTitle("Find a study space")
+            AnimatedContent(
+                targetState = tab,
+                modifier = Modifier.fillMaxSize().recordGlassBackdrop(glass).background(MaterialTheme.colorScheme.background),
+                transitionSpec = {
+                    val direction = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                    (pageEnter(direction) togetherWith pageExit(-direction)).using(null)
+                },
+                label = "Browse tabs"
+            ) { section ->
+                tabState.SaveableStateProvider(section.name) {
+                    val reports = state.reports.takeIf { quiet }
+                    val now = if (quiet) state.now else 0L
+                    val places = remember(section, areas, favorites, selectedCampus, search, quiet, power, reports, now, distances) {
+                        val matching = when (section) {
+                            Section.SAVED -> areas.filter { it.id in favorites }
+                            Section.MAP -> areas.filter { selectedCampus == null || selectedCampus == it.campus }
+                            Section.DISCOVER -> areas.filter { area ->
+                                (!quiet || reports?.get(area.id)?.let {
+                                    it.atmosphere == Atmosphere.QUIET && it.freshAgeMinutes(now) != null
+                                } == true) && (!power || area.power == "Available") &&
+                                    (search.isEmpty() || listOf(area.name, area.building, area.campus, area.address)
+                                        .any { it.contains(search, ignoreCase = true) })
                             }
-                            OutlinedTextField(
-                                value = query, onValueChange = { query = it },
-                                modifier = Modifier.fillMaxWidth(), singleLine = true,
-                                label = { Text("Search spaces") },
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-                                shape = RoundedCornerShape(16.dp),
-                                leadingIcon = { SearchIcon() },
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                                ),
-                                trailingIcon = if (query.isNotEmpty()) {
-                                    { IconButton(onClick = { query = "" }) { LineIcon(StrokeIcon.CLOSE, "Clear search") } }
-                                } else null
-                            )
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ScoutFilterChip("Quiet now", quiet) { quiet = !quiet }
-                                ScoutFilterChip("Power outlets", power) { power = !power }
-                            }
-                            if (!filtered && !keyboardOpen) {
-                                PhotoLocationFinder(areas) { match ->
-                                    focusedAreaId = match.area.id
-                                    selectedCampus = match.area.campus
-                                    namedRoom = match.roomNamed
-                                    tab = Section.MAP
-                                }
-                                CampusAtlas {
-                                    focus.clearFocus()
-                                    selectedCampus = null
-                                    focusedAreaId = null
-                                    tab = Section.MAP
-                                }
-                            }
-                            ResultsHeading(if (filtered) "Search results" else "Around campus", places.size)
                         }
-                        Section.MAP -> {
-                            PageTitle("Campus map")
-                            CampusSpaceMap(places, places.find { it.id == focusedAreaId }, namedRoom, openArea)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ScoutFilterChip("All campuses", selectedCampus == null) { selectedCampus = null; focusedAreaId = null }
-                                campuses.forEach { campus ->
-                                    ScoutFilterChip(campus, selectedCampus == campus) { selectedCampus = campus; focusedAreaId = null }
-                                }
-                            }
-                            ResultsHeading("Study spaces", places.size)
-                        }
-                        Section.SAVED -> PageTitle("Saved spaces")
+                        if (section == Section.MAP) matching else rankStudyAreas(matching, favorites, distances)
                     }
-                    if (places.isEmpty()) {
-                        Surface(shape = CardShape, color = MaterialTheme.colorScheme.surface) {
-                            Column(Modifier.fillMaxWidth().padding(20.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-
-                                if (loading) {
-                                    Surface(Modifier.fillMaxSize()) {
-                                        Column(
-                                            modifier = Modifier.fillMaxSize(),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.Center
-                                        ) {
-                                            CircularProgressIndicator()
-                                            Spacer(Modifier.height(16.dp))
-                                            Text("Loading study spaces…")
+                    BoxWithConstraints(
+                        Modifier.fillMaxSize().safeDrawingPadding().imePadding(),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        val columns = if (maxWidth >= 620.dp) 2 else 1
+                        val rows = remember(places, columns) { places.groupBy { it.building }.entries.chunked(columns) }
+                        LazyColumn(
+                            modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
+                            state = rememberLazyListState(),
+                            contentPadding = PaddingValues(
+                                start = 20.dp, end = 20.dp, top = 14.dp,
+                                bottom = if (keyboardOpen) 14.dp else dockHeight + 16.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            item("controls") {
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    when (section) {
+                                        Section.DISCOVER -> {
+                                            CampusHero { openMap() }
+                                            SpaceSearch(query, onQueryChange = { query = it })
+                                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                ScoutFilterChip("Quiet now", quiet) { quiet = !quiet }
+                                                ScoutFilterChip("Power outlets", power) { power = !power }
+                                                NearbyButton(nearby, onLocate)
+                                            }
+                                            NearbyStatus(nearby, savedFirst = favorites.isNotEmpty())
+                                            if (!filtered && !keyboardOpen && areas.isNotEmpty()) {
+                                                PhotoLocationFinder(areas) { match ->
+                                                    openMap(match.area.campus, match.area.id, match.roomNamed)
+                                                }
+                                            }
+                                            if (areas.isNotEmpty()) {
+                                                ResultsHeading(if (filtered) "Search results" else "Around campus", places.size)
+                                            }
+                                        }
+                                        Section.MAP -> {
+                                            PageTitle("Campus map")
+                                            if (areas.isNotEmpty()) {
+                                                key(mapFocusRequest) {
+                                                    CampusSpaceMap(places, places.find { it.id == focusedAreaId }, namedRoom) {
+                                                        openArea(it, false)
+                                                    }
+                                                }
+                                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    ScoutFilterChip("All campuses", selectedCampus == null) { openMap() }
+                                                    campuses.forEach { campus ->
+                                                        ScoutFilterChip(campus, selectedCampus == campus) { openMap(campus) }
+                                                    }
+                                                }
+                                                ResultsHeading("Study spaces", places.size)
+                                            }
+                                        }
+                                        Section.SAVED -> {
+                                            PageTitle("Saved spaces")
+                                            if (places.isNotEmpty()) {
+                                                NearbyButton(nearby, onLocate)
+                                                NearbyStatus(nearby, savedFirst = false)
+                                            }
                                         }
                                     }
-
                                 }
-
-                                if (tab == Section.SAVED) {
-                                    Heading("Keep a space handy")
-                                    Muted("Save a space from its details to find it here.")
-                                    TextButton(onClick = { tab = Section.DISCOVER },
-                                        modifier = Modifier.heightIn(min = 48.dp)) { Text("Explore study spaces") }
-                                } else {
-                                    Muted(if (quiet) "Quiet now uses reports from this device from the past 30 minutes."
-                                        else "No spaces match your search and filters.")
-                                    TextButton(
-                                        onClick = { query = ""; quiet = false; power = false },
-                                        modifier = Modifier.heightIn(min = 48.dp)
-                                    ) { Text("Reset filters") }
+                            }
+                            if (places.isEmpty()) {
+                                item("empty") {
+                                    when {
+                                        areas.isEmpty() && (loading || error != null) ->
+                                            CatalogStatus(loading, error, onRetry)
+                                        section == Section.SAVED -> DetailPanel {
+                                            Heading("Keep a space handy")
+                                            Muted("Save a space from its details to find it here.")
+                                            TextButton(onClick = { tab = Section.DISCOVER },
+                                                modifier = Modifier.heightIn(min = 48.dp)) { Text("Explore study spaces") }
+                                        }
+                                        else -> DetailPanel {
+                                            Muted(when {
+                                                quiet && section == Section.DISCOVER ->
+                                                    "Quiet now uses reports from this device from the past 30 minutes."
+                                                filtered && section == Section.DISCOVER -> "No spaces match your search and filters."
+                                                else -> "No study spaces are available here."
+                                            })
+                                            if ((section == Section.DISCOVER && filtered) ||
+                                                (section == Section.MAP && selectedCampus != null)) {
+                                                TextButton(onClick = ::resetFilters,
+                                                    modifier = Modifier.heightIn(min = 48.dp)) { Text("Reset filters") }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            items(rows, key = { "building:" + it.first().key }) { row ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    row.forEach { (building, rooms) ->
+                                        BuildingCard(building, rooms, state,
+                                            rooms.mapNotNull { distances[it.address] }.minOrNull(), Modifier.weight(1f),
+                                            roomMotion = { if (section == tab) roomMotion(it) else Modifier }, openArea = openArea)
+                                    }
+                                    if (row.size < columns) Spacer(Modifier.weight(1f))
                                 }
                             }
                         }
                     }
-                    Directory(places, state, maxWidth >= 620.dp, openArea)
                 }
             }
             if (!keyboardOpen) {
                 ScoutDock(
                     selected = tab,
                     onSelect = { focus.clearFocus(); tab = it },
-                    backdrop = glass,
+                    scene = glass,
                     modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
                         .padding(horizontal = 18.dp, vertical = 10.dp)
                         .widthIn(max = 460.dp).fillMaxWidth()
@@ -200,57 +247,84 @@ internal fun Browse(
 }
 
 @Composable
-private fun CampusAtlas(onExplore: () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val land = if (dark) Color(0xFF292F2E) else Color(0xFFE8E9DF)
-    val river = if (dark) Color(0xFF314747) else Color(0xFFC8DEDD)
-    val blocks = if (dark) Color(0xFF3D4840) else Color(0xFFD2D9CB)
-    val road = if (dark) Color(0xFF6D786C) else Color(0xFFFCF9EF)
-    val panel = if (dark) Color(0xFF222627) else Color(0xFFFFFCF6)
-    val label = if (dark) Color(0xFFF6F5EF) else Color(0xFF2D3B38)
-    val interaction = Modifier.clickable(
-        role = Role.Button, onClickLabel = "Open campus map", onClick = onExplore
+private fun NearbyButton(nearby: NearbyLocation, onLocate: () -> Unit) {
+    GlassButton(onClick = onLocate, enabled = !nearby.locating) {
+        Text(when {
+            nearby.locating -> "Finding location…"
+            nearby.position != null -> "Refresh location"
+            else -> "Near me"
+        })
+    }
+}
+
+@Composable
+private fun NearbyStatus(nearby: NearbyLocation, savedFirst: Boolean) {
+    val message = nearby.error ?: when {
+        nearby.position != null && savedFirst && nearby.approximate -> "Saved first, then approximate distance."
+        nearby.position != null && savedFirst -> "Saved first, then nearest."
+        nearby.position != null && nearby.approximate -> "Sorted by approximate distance."
+        nearby.position != null -> "Nearest first."
+        savedFirst -> "Saved places first."
+        else -> null
+    }
+    if (message != null) Text(
+        message, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
     )
-    Box(Modifier.fillMaxWidth().clip(AtlasShape).background(land).then(interaction)) {
-        Canvas(Modifier.matchParentSize()) {
-            val w = size.width
-            val h = size.height
-            drawPath(Path().apply {
-                moveTo(0f, 0f)
-                lineTo(w, 0f)
-                lineTo(w, h * .20f)
-                cubicTo(w * .70f, h * .26f, w * .52f, h * .06f, w * .22f, h * .23f)
-                quadraticTo(w * .08f, h * .31f, 0f, h * .30f)
-                close()
-            }, river)
-            for (row in 0..3) {
-                for (column in 0..11) {
-                    val x = w * (column * .091f - .02f)
-                    val y = h * (.30f + row * .19f + column * .007f)
-                    drawRoundRect(blocks, Offset(x, y),
-                        Size(w * (.061f + (column % 3) * .005f), h * .105f),
-                        cornerRadius = CornerRadius(2.dp.toPx()))
-                }
-            }
-            for (street in 1..9) {
-                val x = w * (street * .112f)
-                drawLine(road, Offset(x, h * .32f), Offset(x - w * .07f, h), 2.dp.toPx())
-            }
-            drawLine(road, Offset(0f, h * .62f), Offset(w, h * .72f), 7.dp.toPx())
-        }
-        Row(Modifier.fillMaxWidth().padding(12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Surface(Modifier.weight(1f, fill = false), shape = RoundedCornerShape(12.dp),
-                color = panel, contentColor = label) {
-                Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                    Text("Explore campus", style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold)
-                    Text("Boston University", style = MaterialTheme.typography.bodySmall)
-                }
-            }
-            Spacer(Modifier.width(8.dp))
-            Surface(shape = CircleShape, color = panel, contentColor = label) {
-                Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+}
+
+@Composable
+private fun SpaceSearch(query: String, onQueryChange: (String) -> Unit) {
+    val focus = LocalFocusManager.current
+    OutlinedTextField(
+        value = query, onValueChange = onQueryChange,
+        modifier = Modifier.fillMaxWidth(), singleLine = true,
+        label = { Text("Search spaces") },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+        shape = CardShape,
+        leadingIcon = { SearchIcon() },
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surface,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+        ),
+        trailingIcon = if (query.isNotEmpty()) {
+            { IconButton(onClick = { onQueryChange("") }) { LineIcon(StrokeIcon.CLOSE, "Clear search") } }
+        } else null
+    )
+}
+
+@Composable
+private fun CampusHero(onExplore: () -> Unit) {
+    val scene = rememberGlassScene()
+    val press = remember { MutableInteractionSource() }
+    val scrim = remember {
+        Brush.verticalGradient(listOf(Color(0x40261928), Color(0xB02A1328), Color(0xF3211422)))
+    }
+    Box(
+        Modifier.fillMaxWidth().heightIn(min = 204.dp).clip(PhotoShape)
+            .background(Color(0xFF271C2A))
+            .clickable(interactionSource = press, indication = LocalIndication.current,
+                role = Role.Button, onClickLabel = "Open campus map", onClick = onExplore),
+        contentAlignment = Alignment.BottomStart
+    ) {
+        BuildingPhoto(CampusPhoto, Modifier.matchParentSize().recordGlassBackdrop(scene), description = null)
+        Box(Modifier.matchParentSize().background(scrim))
+        CompositionLocalProvider(LocalContentColor provides Color.White) {
+            Column(
+                Modifier.fillMaxWidth().padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("Seat Scout", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                PageTitle("Find a study space")
+                Row(
+                    modifier = Modifier.glassPress(press).glassSurface(CircleShape, PhotoGlassTint, scene, dark = true)
+                        .padding(start = 16.dp, end = 12.dp, top = 11.dp, bottom = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Explore campus", style = MaterialTheme.typography.titleSmall)
                     LineIcon(StrokeIcon.NEXT)
                 }
             }
@@ -259,39 +333,64 @@ private fun CampusAtlas(onExplore: () -> Unit) {
 }
 
 @Composable
-private fun Directory(places: List<StudyArea>, state: ScoutState, wide: Boolean, openArea: (StudyArea) -> Unit) {
-    val buildings = places.groupBy { it.building }.entries.toList()
-    val columns = if (wide) 2 else 1
-    buildings.chunked(columns).forEach { row ->
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            row.forEach { (building, areas) ->
-                Surface(Modifier.weight(1f), shape = CardShape,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-                    Column {
-                        Text(building, Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp)
-                            .semantics { heading() },
-                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        areas.forEach { area ->
-                            HorizontalDivider(Modifier.padding(horizontal = 16.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant)
-                            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                                .clickable(role = Role.Button) { openArea(area) }
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(area.name, style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium)
-                                    Conditions(state, area, compact = true)
-                                }
-                                LineIcon(StrokeIcon.NEXT)
+private fun BuildingCard(
+    building: String,
+    rooms: List<StudyArea>,
+    state: ScoutState,
+    distance: Double?,
+    modifier: Modifier,
+    roomMotion: @Composable (String) -> Modifier,
+    openArea: (StudyArea, Boolean) -> Unit
+) {
+    Surface(
+        modifier, shape = CardShape,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column {
+            val photo = libraryPhoto(rooms.first())
+            BuildingPhoto(photo, Modifier.fillMaxWidth().height(122.dp), description = null)
+            photo.campusCaption?.let {
+                Text(it, Modifier.padding(start = 16.dp, top = 6.dp),
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(building, Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp)
+                .semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            if (distance != null) {
+                val miles = distance / 1609.344
+                val label = if (miles < .05) "<0.1 mi" else String.format(Locale.getDefault(), "%.1f mi", miles)
+                Text("$label straight line", Modifier.padding(horizontal = 16.dp),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            rooms.firstOrNull { it.address in campusCoordinates }?.let { area ->
+                GlassButton(
+                    onClick = { openArea(area, true) },
+                    modifier = Modifier.padding(start = 16.dp, bottom = 8.dp)
+                ) { Text("Live T and bus") }
+            }
+            rooms.forEach { area ->
+                key(area.id) {
+                    val press = remember { MutableInteractionSource() }
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp).then(roomMotion(area.id))
+                            .glassPress(press).clip(CardShape)
+                            .background(MaterialTheme.colorScheme.surface)
+                            .clickable(interactionSource = press, indication = LocalIndication.current, role = Role.Button) {
+                                openArea(area, false)
                             }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(area.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Conditions(state, area, compact = true)
                         }
+                        LineIcon(StrokeIcon.NEXT)
                     }
                 }
             }
-            if (row.size < columns) Spacer(Modifier.weight(1f))
         }
     }
 }
@@ -300,19 +399,13 @@ private fun Directory(places: List<StudyArea>, state: ScoutState, wide: Boolean,
 private fun ScoutDock(
     selected: Section,
     onSelect: (Section) -> Unit,
-    backdrop: DockBackdrop?,
+    scene: GlassScene?,
     modifier: Modifier
 ) {
     val shape = RoundedCornerShape(28.dp)
     val colors = MaterialTheme.colorScheme
-    val dark = isSystemInDarkTheme()
-    val rim = Brush.verticalGradient(listOf(
-        Color.White.copy(alpha = if (dark) .30f else .94f),
-        colors.outlineVariant.copy(alpha = .88f)
-    ))
     NavigationBar(
-        modifier = modifier.shadow(8.dp, shape).clip(shape)
-            .dockGlass(backdrop, colors.surface, dark).border(1.dp, rim, shape),
+        modifier = modifier.shadow(8.dp, shape).glassSurface(shape, colors.surface, scene),
         containerColor = Color.Transparent,
         tonalElevation = 0.dp,
         windowInsets = WindowInsets(0, 0, 0, 0)
@@ -321,7 +414,10 @@ private fun ScoutDock(
             NavigationBarItem(
                 selected = section == selected,
                 onClick = { onSelect(section) },
-                icon = { SectionIcon(section) },
+                icon = {
+                    val lift = animateFloatAsState(if (section == selected) -2f else 0f, label = "Tab icon")
+                    Box(Modifier.graphicsLayer { translationY = lift.value.dp.toPx() }) { SectionIcon(section) }
+                },
                 label = { Text(if (section == Section.DISCOVER && LocalDensity.current.fontScale > 1.3f)
                     "Find" else section.label, fontWeight = FontWeight.SemiBold) },
                 colors = NavigationBarItemDefaults.colors(

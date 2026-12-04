@@ -1,26 +1,38 @@
 package edu.bu.seatscout
 
+import android.Manifest.permission.ACCESS_COARSE_LOCATION
+import android.Manifest.permission.ACCESS_FINE_LOCATION
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 
 private val Burgundy = Color(0xFF781D3B)
 private val Rose = Color(0xFFF7E5EB)
@@ -28,7 +40,7 @@ private val Cream = Color(0xFFFFFAF6)
 private val Paper = Color(0xFFF7F2EE)
 private val Ink = Color(0xFF291F24)
 internal val CardShape = RoundedCornerShape(16.dp)
-internal val AtlasShape = RoundedCornerShape(20.dp)
+internal val PhotoShape = RoundedCornerShape(20.dp)
 private val lightPalette = lightColorScheme(
     primary = Burgundy, onPrimary = Color.White, primaryContainer = Rose, onPrimaryContainer = Burgundy,
     background = Paper, onBackground = Ink, surface = Cream, onSurface = Ink,
@@ -64,6 +76,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun ScoutNavigation(model: ScoutViewModel) {
     val nav = rememberNavController()
@@ -72,33 +85,88 @@ private fun ScoutNavigation(model: ScoutViewModel) {
     val savedArea by model.savedArea.collectAsStateWithLifecycle()
     val areas by model.studyAreas.collectAsStateWithLifecycle()
     val areasLoading by model.studyAreasLoading.collectAsStateWithLifecycle()
+    val areasError by model.studyAreasError.collectAsStateWithLifecycle()
 
-    NavHost(navController = nav, startDestination = "browse",
-        enterTransition = { fadeIn(tween(180)) },
-        exitTransition = { fadeOut(tween(180)) },
-        popEnterTransition = { fadeIn(tween(180)) },
-        popExitTransition = { fadeOut(tween(180)) }) {
-        composable("browse") {
-            Browse(state, favorites, loading = areasLoading, areas,  openArea = { nav.navigate("details/${it.id}") })
-        }
-        composable("details/{areaId}") { entry ->
-            val area = areas.firstOrNull { it.id == entry.arguments?.getString("areaId") }
-                ?: return@composable
-            Details(area, state, area.id in favorites, savedArea == area.id,
-                onBack = { nav.popBackStack() },
-                onFavorite = { model.toggleFavorite(area) },
-                onReport = {
-                    model.saveError.value = false
-                    model.savedArea.value = null
-                    nav.navigate("report/${area.id}")
-                })
-        }
-        composable("report/{areaId}") { entry ->
-            val area = areas.firstOrNull { it.id == entry.arguments?.getString("areaId") }
-                ?: return@composable
-            ReportScreen(area, model) {
-                if (nav.currentBackStackEntry == entry) nav.popBackStack()
+    SharedTransitionLayout {
+        val shared = this
+        NavHost(navController = nav, startDestination = "browse",
+            enterTransition = { pageEnter(1) },
+            exitTransition = { pageExit(-1) },
+            popEnterTransition = { pageEnter(-1) },
+            popExitTransition = { pageExit(1) }) {
+            composable("browse") {
+                val visibility = this
+                val nearby by model.nearby.collectAsStateWithLifecycle()
+                val context = LocalContext.current
+                val permissions = rememberLauncherForActivityResult(RequestMultiplePermissions()) {
+                    if (context.hasLocationPermission()) model.locate() else model.locationPermissionDenied()
+                }
+                Browse(state, favorites, areas, areasLoading, areasError, model::loadStudyAreas, nearby,
+                    roomMotion = { shared.roomBounds(it, visibility) },
+                    onLocate = {
+                        if (context.hasLocationPermission()) model.locate()
+                        else permissions.launch(arrayOf(ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION))
+                    }
+                ) { area, showTransit ->
+                    nav.navigate("details/${Uri.encode(area.id)}?transit=$showTransit") { launchSingleTop = true }
+                }
             }
+            composable(
+                "details/{areaId}?transit={transit}",
+                arguments = listOf(navArgument("transit") {
+                    type = NavType.BoolType
+                    defaultValue = false
+                })
+            ) { entry ->
+                val area = areas.firstOrNull { it.id == entry.arguments?.getString("areaId") }
+                if (area == null) {
+                    CatalogDestination(areasLoading, areasError, model::loadStudyAreas) { nav.popBackStack() }
+                    return@composable
+                }
+                val opensTransit = entry.arguments?.getBoolean("transit") == true
+                val motion = if (opensTransit) Modifier else shared.roomBounds(area.id, this)
+                Details(area, state, area.id in favorites, savedArea == area.id,
+                    showTransit = opensTransit, heroMotion = motion,
+                    onBack = { nav.popBackStack() },
+                    onFavorite = { model.toggleFavorite(area) },
+                    onReport = {
+                        model.saveError.value = false
+                        model.savedArea.value = null
+                        nav.navigate("report/${Uri.encode(area.id)}") { launchSingleTop = true }
+                    })
+            }
+            composable("report/{areaId}") { entry ->
+                val area = areas.firstOrNull { it.id == entry.arguments?.getString("areaId") }
+                if (area == null) {
+                    CatalogDestination(areasLoading, areasError, model::loadStudyAreas) { nav.popBackStack() }
+                    return@composable
+                }
+                ReportScreen(area, model) {
+                    if (nav.currentBackStackEntry == entry) nav.popBackStack()
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun SharedTransitionScope.roomBounds(id: String, visibility: AnimatedVisibilityScope): Modifier =
+    Modifier.sharedBounds(
+        rememberSharedContentState("room:$id"),
+        animatedVisibilityScope = visibility,
+        boundsTransform = { _, _ -> tween(275, easing = GlassMorph) },
+        resizeMode = SharedTransitionScope.ResizeMode.ScaleToBounds(),
+        enter = fadeIn(tween(200)),
+        exit = fadeOut(tween(130))
+    )
+
+@Composable
+private fun CatalogDestination(loading: Boolean, error: String?, onRetry: () -> Unit, onBack: () -> Unit) {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Page(Modifier.safeDrawingPadding()) {
+            IconButton(onClick = onBack) { LineIcon(StrokeIcon.BACK, "Back") }
+            CatalogStatus(loading, error, onRetry)
         }
     }
 }

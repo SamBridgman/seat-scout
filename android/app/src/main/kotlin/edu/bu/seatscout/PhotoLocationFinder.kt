@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,36 +51,32 @@ internal fun PhotoLocationFinder(areas: List<StudyArea>, onMap: (PhotoPlace) -> 
     var status by remember { mutableStateOf("") }
     var matches by remember { mutableStateOf(emptyList<PhotoPlace>()) }
     val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
-        if (uri != null) {
-            busy = true
-            matches = emptyList()
-            status = "Reading the photo on this device…"
-            scope.launch {
-                try {
-                    matches = withContext(Dispatchers.IO) {
-                        matchPhotoLocations(app.readSign(uri), areas)
-                    }
-                    status = if (matches.isEmpty()) "No campus label matched. Try a clearer building name or street address."
-                        else "Choose a location to see its map pin."
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    status = "Couldn’t read this photo. Try a smaller, clear image of a campus sign."
-                } finally {
-                    busy = false
-                }
+        if (uri == null || busy) return@rememberLauncherForActivityResult
+        busy = true
+        matches = emptyList()
+        status = "Reading the photo on this device…"
+        scope.launch {
+            try {
+                matches = withContext(Dispatchers.IO) { matchPhotoLocations(app.readSign(uri), areas) }
+                status = if (matches.isEmpty()) "No campus label matched. Try a clearer building name or street address."
+                    else "Choose a location to see its map pin."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                status = "Couldn’t read this photo. Try a smaller, clear image of a campus sign."
+            } finally {
+                busy = false
             }
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        OutlinedButton(
+        GlassButton(
             modifier = Modifier.fillMaxWidth(), enabled = !busy,
             onClick = {
                 try { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
                 catch (_: android.content.ActivityNotFoundException) { status = "Photo selection is unavailable on this device." }
             }
         ) { Text("Find a place from a photo") }
-        Text("Choose a photo of a building sign or labeled campus map.", style = MaterialTheme.typography.bodySmall)
         if (status.isNotEmpty()) Text(status, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         matches.forEach { match ->
             TextButton(onClick = { onMap(match) }) {

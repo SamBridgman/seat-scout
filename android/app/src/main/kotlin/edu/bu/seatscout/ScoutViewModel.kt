@@ -61,6 +61,19 @@ class ScoutViewModel(app: Application) : AndroidViewModel(app) {
     private val preferences = app.getSharedPreferences("seat-scout", Application.MODE_PRIVATE)
     private val savedIds = MutableStateFlow(preferences.getStringSet("saved-areas", emptySet()).orEmpty().toSet())
     internal val favorites = savedIds.asStateFlow()
+    private val _nearby = MutableStateFlow(NearbyLocation())
+    internal val nearby = _nearby.asStateFlow()
+
+    internal fun locate() {
+        val current = _nearby.value
+        if (current.locating) return
+        _nearby.value = current.copy(locating = true, error = null)
+        viewModelScope.launch { _nearby.value = findNearbyLocation(getApplication()) }
+    }
+
+    internal fun locationPermissionDenied() {
+        _nearby.value = NearbyLocation(error = "Allow location access to sort by distance.")
+    }
 
     internal fun toggleFavorite(area: StudyArea) {
         val current = savedIds.value

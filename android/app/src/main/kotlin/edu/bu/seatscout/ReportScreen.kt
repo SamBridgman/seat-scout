@@ -1,7 +1,8 @@
 package edu.bu.seatscout
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -33,25 +34,32 @@ internal fun ReportScreen(area: StudyArea, model: ScoutViewModel, onBack: () -> 
     val previous = { if (step == 1) onBack() else step -= 1 }
     BackHandler(enabled = saving || step > 1) { if (!saving) previous() }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        key(step) {
+        AnimatedContent(
+            targetState = step,
+            transitionSpec = {
+                val direction = if (targetState > initialState) 1 else -1
+                (pageEnter(direction) togetherWith pageExit(-direction)).using(null)
+            },
+            label = "Report steps"
+        ) { currentStep ->
             Page(Modifier.safeDrawingPadding()) {
                 if (!saving) {
-                    TextButton(onClick = previous, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(if (step == 1) "Cancel" else "Back")
+                    TextButton(onClick = { if (step == currentStep) previous() }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(if (currentStep == 1) "Cancel" else "Back")
                     }
                 }
-                Muted("Step $step of 3")
+                Muted("Step $currentStep of 3")
                 LinearProgressIndicator(
-                    progress = { step / 3f },
+                    progress = { currentStep / 3f },
                     modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape)
                 )
-                PageTitle(when (step) {
+                PageTitle(when (currentStep) {
                     1 -> "How’s the seating?"
                     2 -> "How does it sound?"
                     else -> "Review your report"
                 })
                 Muted(area.name)
-                when (step) {
+                when (currentStep) {
                     1 -> {
                         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Seats.entries.forEach { choice ->
@@ -76,19 +84,21 @@ internal fun ReportScreen(area: StudyArea, model: ScoutViewModel, onBack: () -> 
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     }
                 }
-                Button(
+                GlassButton(
                     onClick = {
-                        if (step < 3) step += 1
+                        if (step != currentStep) return@GlassButton
+                        if (currentStep < 3) step += 1
                         else {
-                            val chosenSeats = seats ?: return@Button
-                            val chosenAtmosphere = atmosphere ?: return@Button
+                            val chosenSeats = seats ?: return@GlassButton
+                            val chosenAtmosphere = atmosphere ?: return@GlassButton
                             model.save(area, chosenSeats, chosenAtmosphere)
                         }
                     },
-                    enabled = !saving && when (step) { 1 -> seats != null; 2 -> atmosphere != null
+                    enabled = !saving && when (currentStep) { 1 -> seats != null; 2 -> atmosphere != null
                         else -> seats != null && atmosphere != null },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
-                ) { Text(if (saving) "Saving…" else if (step == 3) "Save report" else "Continue") }
+                    modifier = Modifier.fillMaxWidth(),
+                    prominent = true
+                ) { Text(if (saving) "Saving…" else if (currentStep == 3) "Save report" else "Continue") }
             }
         }
     }

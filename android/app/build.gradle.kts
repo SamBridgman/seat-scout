@@ -26,6 +26,10 @@ android {
         for (key in listOf("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY")) {
             buildConfigField("String", key, configString(properties.getProperty(key, "").trim()))
         }
+        val mbtaKey = providers.gradleProperty("MBTA_API_KEY")
+            .orElse(providers.environmentVariable("MBTA_API_KEY"))
+            .getOrElse(properties.getProperty("MBTA_API_KEY", "")).trim()
+        buildConfigField("String", "MBTA_API_KEY", configString(mbtaKey))
         val mapsKey = properties.getProperty("MAPS_API_KEY", "").trim()
         manifestPlaceholders["mapsKey"] = mapsKey
         buildConfigField("boolean", "HAS_MAPS_KEY", mapsKey.isNotEmpty().toString())

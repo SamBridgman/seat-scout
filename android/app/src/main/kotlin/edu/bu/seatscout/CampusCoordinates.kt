@@ -1,6 +1,26 @@
 package edu.bu.seatscout
 
+import kotlin.math.asin
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
 internal data class CampusCoordinate(val latitude: Double, val longitude: Double)
+
+internal fun CampusCoordinate.distanceMetersTo(other: CampusCoordinate): Double {
+    val start = Math.toRadians(latitude)
+    val end = Math.toRadians(other.latitude)
+    val latitudeHalf = sin((end - start) / 2)
+    val longitudeHalf = sin(Math.toRadians(other.longitude - longitude) / 2)
+    val distance = latitudeHalf * latitudeHalf + cos(start) * cos(end) * longitudeHalf * longitudeHalf
+    return 12_742_000 * asin(sqrt(distance.coerceIn(0.0, 1.0)))
+}
+
+internal fun rankStudyAreas(
+    areas: List<StudyArea>, favorites: Set<String>, distances: Map<String, Double>
+): List<StudyArea> = areas.sortedWith(
+    compareBy<StudyArea>({ it.id !in favorites }, { distances[it.address] ?: Double.POSITIVE_INFINITY })
+)
 
 // City of Boston SAMLocator, WGS84. Each address matched at score 100 on 2026-11-18.
 // https://geocoder.boston.gov/arcgis/rest/services/SAMLocator/GeocodeServer

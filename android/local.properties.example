@@ -1,0 +1,7 @@
+# Copy these entries into local.properties. Keep the sdk.dir line from Android Studio.
+SUPABASE_URL=
+SUPABASE_PUBLISHABLE_KEY=
+
+# Optional Google Maps tiles and development MBTA key.
+MAPS_API_KEY=
+MBTA_API_KEY=

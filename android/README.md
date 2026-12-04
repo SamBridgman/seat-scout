@@ -1,6 +1,6 @@
 # Seat-Scout for Android and Wear OS
 
-Seat-Scout helps Boston University students find study spaces and record seating and noise observations. The phone and watch use the same directory of 36 study spaces across Charles River, Fenway and Medical Campus. Each device keeps its own bookmarks. Reports are currently stored on the phone.
+Seat-Scout helps Boston University students find study spaces and record seating and noise observations. The phone loads the campus directory from Supabase, and the watch uses a bundled directory for offline browsing. Each device keeps its own bookmarks. The phone keeps a local copy of reports it successfully submits to Supabase.
 
 ## Build and install
 
@@ -15,6 +15,12 @@ adb -s WATCH_SERIAL install -r wear/build/outputs/apk/debug/wear-debug.apk
 
 Replace the serials with the device IDs from adb. Use the same signing certificate when updating an existing installation to retain local data. Gradle needs network access for dependencies on the first build.
 
+## Supabase setup
+
+Open your development project’s **Connect** dialog in Supabase and add the project URL and publishable key to `android/local.properties`. Use [local.properties.example](local.properties.example) as a reference and keep the `sdk.dir` entry that Android Studio adds. Rebuild the phone app after editing these values.
+
+For Discover, the project needs a populated `public.study_area` table readable by the `anon` and `authenticated` roles. The [catalog repository](app/src/main/kotlin/edu/bu/seatscout/data/StudyAreaRepository.kt) lists the expected fields. To test submissions on a development project, enable anonymous sign-ins and apply [reports.sql](supabase/reports.sql) once after the catalog table exists.
+
 ## Map setup
 
 The bundled offline map works immediately. It has 15 distinct street-address pins, selectable rooms, zoom and pan, and 953 segments of public road geometry. The coordinates describe buildings. Two libraries or multiple rooms can share one address. Pins come from the [City of Boston SAM locator](https://geocoder.boston.gov/arcgis/rest/services/SAMLocator/GeocodeServer). Streets come from [U.S. Census TIGERweb](https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Transportation/MapServer).
@@ -27,10 +33,16 @@ MAPS_API_KEY=YOUR_RESTRICTED_KEY
 
 Git ignores local.properties. Keep it out of source archives. The Android SDK reads the key from the built app manifest, so package and certificate restrictions matter. After rebuilding, the Map tab can switch between Google and offline maps. An enabled key, network access and compatible Google Play services are needed to see Google tiles. “Open in maps” on a space opens an installed map application.
 
+## Live MBTA departures
+
+Tap **Live T and bus** on a building in Discover or **Show live departures** on a study-space page. The panel shows nearby stops, MBTA arrival predictions, approximate walking times and when to leave. It refreshes while the page is open.
+
+The [MBTA V3 API](https://api-v3.mbta.com/) accepts small demo requests without a key. For local development with a key, add `MBTA_API_KEY=your_key` to `android/local.properties` and rebuild.
+
 ## Using the frontend
 
-- **Discover** searches buildings, addresses, campuses and spaces. Power outlets uses documented amenities. Quiet now uses a fresh local observation.
-- **Find a place from a photo** reads a campus sign or labeled map using the bundled ML Kit Latin text recognizer. Choose a match to open its pin and inspect its rooms. Blurry signs or photographs without identifying words can return no match. The system photo picker grants access to the selected image. Decoding is size-limited, and the app processes pixels in memory on the device. Seating and noise require student observations.
+- **Discover** searches buildings, addresses, campuses and spaces. Saved places appear first. Tap **Near me** to use the phone’s location and rank both saved and other spaces by straight-line distance within their groups. Distance sorting also works in **Saved**. The campus photo opens the map. Building cards and details have credited photos, with campus photos labeled where needed. Power outlets uses documented amenities. Quiet now uses a fresh local observation. [Photo credits](../docs/library-photo-credits.md)
+- **Find a place from a photo** opens Android’s Photos picker and reads the selected sign or map on the device. Choose a match to open its map pin. For emulator demos, import the [College of Communication photo](app/src/main/res/drawable-nodpi/library_communication.webp) and the [College of General Studies sign](demo-photos/college-of-general-studies.webp) into the emulator’s Pictures library.
 - **Map** lets students explore buildings, switch campuses and open rooms. **Saved** retains selected rooms on that device.
 - **Update conditions** records seating and atmosphere separately. Review both values before saving. Observations expire after 30 minutes. Room access and availability can change independently of published information. Each location links to its BU source.
 - **Watch** presents campus, building and room lists, bookmarks and an external map action. Phone-to-watch account or report synchronization belongs to a later backend integration.

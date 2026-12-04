@@ -1,10 +1,10 @@
 # BU Seat-Scout
 
-Seat Scout helps Boston University students find study spaces and report seating and atmosphere. The [native Android app](android/README.md) is the current Project Update 1 deliverable.
+Seat Scout helps Boston University students find study spaces, check nearby MBTA departures, and report seating and atmosphere. The project includes a native Android phone app and a standalone Wear OS app.
 
 ## Android demo
 
-Open the `android/` folder in Android Studio and run **app** on an emulator or phone. Open a study area, tap **Update conditions**, select seating and atmosphere, and save. Force-stop and reopen the app to show that the report persists locally. Reports expire after 30 minutes.
+Open the `android/` folder in Android Studio. Follow the [Android setup guide](android/README.md#build-and-install) for the SDK, Supabase configuration, and sample photos. Run **app** on an emulator or phone, or **wear** on a Wear OS device.
 
 ## Web prototype demo
 

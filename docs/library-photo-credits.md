@@ -1,0 +1,21 @@
+# Library photo credits
+
+Seat Scout uses resized WebP copies of these photographs. The app labels campus photos used for locations without a verified building photo.
+
+| Seat Scout asset | Subject | Photographer | Source and license |
+| --- | --- | --- | --- |
+| `campus_data_sciences.webp` | Duan Family Center for Computing & Data Sciences | 4300streetcar | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Boston_University_Center_for_Computing_and_Data_Sciences_June_2025_1.jpg), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `library_mugar.webp` | Mugar Memorial Library | Pi.1415926535 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Mugar_Memorial_Library_from_Commonwealth_Avenue,_July_2021.jpg), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| `library_pardee.webp` | Rafik B. Hariri Building, home of Pardee Management Library | Fletcher6 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:BU_School_of_Management.JPG), [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
+| `library_medical.webp` | BU Medical Campus Instructional Building, home of Alumni Medical Library | John Phelan | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Instructional_Building,_BU_School_of_Medicine,_Boston_MA.jpg), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| `library_pickering.webp` | School of Education building, home of Pickering Educational Resources Library | John Phelan | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Boston_University_School_of_Education,_Boston_MA.jpg), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| `library_astronomy.webp` | College of Arts & Sciences complex, home of Michael D. Papagiannis Astronomy Library | Fletcher6 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Boston_University_College_of_Arts_and_Sciences.jpg), [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
+| `library_stone.webp` | Cropped 1948 exterior of the Stone Science Building and adjoining College of Arts & Sciences complex | Boston City Archives | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Commonwealth_Avenue_and_Granby_Street_(2),_October_1948.jpg), [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
+| `library_science.webp` | Cropped rail-side exterior of 30–38 Cummington Mall, home of the Science & Engineering Library | Pi.1415926535 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Boston_University_Life_Science_and_Engineering_Building_from_Worcester_Line_train,_September_2025.jpg), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| `library_communication.webp` | College of Communication and its sign, also a demo photo | Gakattack | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:210907_COM_Lawn_summer_sign.jpg), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| `library_general_studies.webp` | College of General Studies | Beyond My Ken | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Boston_University,_College_of_General_Studies,_871_Commonwealth_Avenue.jpg), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| `college-of-general-studies.webp` | College of General Studies sign for the emulator gallery | LarashProject | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:College_of_General_Studies_Sign.jpg), [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
+| `library_gsu.webp` | George Sherman Union | Fletcher6 | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:George_Sherman_Union.JPG), [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
+| `library_longwood.webp` | Longwood House | Daderot | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Longwood_House_-_Wheelock_College_-_DSC09877.JPG), public domain |
+| `library_riverway.webp` | Riverway House | Daderot | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Riverway_House_-_Wheelock_College_-_DSC09878.JPG), public domain |
+| `campus_fenway.webp` | Fenway Campus grounds | Daderot | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Campus_view_-_Wheelock_College_-_DSC09867.JPG), public domain |

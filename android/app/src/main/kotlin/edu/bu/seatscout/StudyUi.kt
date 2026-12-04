@@ -1,8 +1,12 @@
 package edu.bu.seatscout
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -16,13 +20,21 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+internal fun pageEnter(direction: Int) =
+    fadeIn(tween(200)) + slideInHorizontally(tween(250, easing = GlassEaseOut)) { direction * it / 18 }
+
+internal fun pageExit(direction: Int) =
+    fadeOut(tween(150)) + slideOutHorizontally(tween(190, easing = GlassEaseOut)) { direction * it / 22 }
 
 @Composable
 internal fun CatalogFact(label: String, value: String) {
@@ -56,6 +68,30 @@ internal fun DetailPanel(content: @Composable ColumnScope.() -> Unit) {
         border = BorderStroke(1.dp, colors.outlineVariant)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
             content = content)
+    }
+}
+
+@Composable
+internal fun CatalogStatus(loading: Boolean, error: String?, onRetry: () -> Unit) {
+    DetailPanel {
+        if (loading) {
+            Row(
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                Muted("Loading study spaces…")
+            }
+        } else {
+            Text(
+                error ?: "This study space is no longer available.",
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
+            if (error != null) {
+                TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) { Text("Try again") }
+            }
+        }
     }
 }
 
