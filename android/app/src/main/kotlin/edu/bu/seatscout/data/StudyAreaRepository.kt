@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonPrimitive
 internal class StudyAreaRepository(
     private val client: SupabaseClient = SupabaseProvider.client
 ) {
+    // Read the study_area table from Supabase and map its rows into app models.
     suspend fun getStudyAreas(): List<StudyArea> =
         client.from("study_area").select().decodeList<StudyAreaRow>()
             .map { it.toStudyArea() }
@@ -30,6 +31,7 @@ private data class StudyAreaRow(
     val campus: String? = null,
     @SerialName("verified_on") val verifiedOn: String? = null
 ) {
+    // Convert database IDs to strings and supply defaults for nullable catalog fields.
     fun toStudyArea() = StudyArea(
         id = id.content,
         name = name,

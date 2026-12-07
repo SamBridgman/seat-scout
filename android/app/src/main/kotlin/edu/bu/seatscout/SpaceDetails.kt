@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun Details(area: StudyArea, state: ScoutState, favorite: Boolean, saved: Boolean,
-    onBack: () -> Unit, onFavorite: () -> Unit, onReport: () -> Unit) {
+    onBack: () -> Unit, onFavorite: () -> Unit, onReport: () -> Unit, comments: @Composable () -> Unit) {
     val context = LocalContext.current
     var actionError by rememberSaveable { mutableStateOf<String?>(null) }
     fun openLink(uri: Uri, error: String) {
@@ -29,7 +29,7 @@ internal fun Details(area: StudyArea, state: ScoutState, favorite: Boolean, save
         }
     }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Page(Modifier.safeDrawingPadding()) {
+        Page(Modifier.safeDrawingPadding().imePadding()) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
                     LineIcon(StrokeIcon.BACK, "Back")
@@ -48,11 +48,15 @@ internal fun Details(area: StudyArea, state: ScoutState, favorite: Boolean, save
             }
             DetailPanel {
                 Heading("Observed conditions")
+                if (state.refreshFailed) {
+                    Muted("Couldn’t refresh reports. Showing saved conditions; retrying shortly.")
+                }
                 Conditions(state, area)
                 if (saved) Text("Report submitted successfully.", color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 Button(onReport, Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Update conditions") }
             }
+            comments()
             Heading("About this space")
             if (area.description.isNotBlank()) {
                 Text(area.description, style = MaterialTheme.typography.bodyLarge)

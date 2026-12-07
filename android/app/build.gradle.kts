@@ -1,10 +1,10 @@
 import java.util.Properties
 
 plugins {
-    id("com.android.application") version "9.0.1"
+    id("com.android.application") version "9.4.1"
     id("org.jetbrains.kotlin.plugin.compose") version "2.2.10"
     id("org.jetbrains.kotlin.plugin.serialization") version "2.2.10"
-    id("com.google.devtools.ksp") version "2.3.4"
+    id("com.google.devtools.ksp") version "2.3.6"
 }
 
 android {

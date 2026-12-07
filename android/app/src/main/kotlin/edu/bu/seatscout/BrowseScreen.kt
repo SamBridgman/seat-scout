@@ -181,6 +181,9 @@ internal fun Browse(
                             }
                         }
                     }
+                    if (state.refreshFailed) {
+                        Muted("Couldn’t refresh reports. Showing saved conditions; retrying shortly.")
+                    }
                     Directory(places, state, maxWidth >= 620.dp, openArea)
                 }
             }

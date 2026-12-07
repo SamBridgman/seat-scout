@@ -3,8 +3,11 @@ package edu.bu.seatscout
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import edu.bu.seatscout.data.LocationCommentRepository
 import edu.bu.seatscout.data.StudyAreaRepository
+import edu.bu.seatscout.data.SupabaseProvider
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -12,6 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -20,12 +24,36 @@ internal data class ScoutState(
     val reports: Map<String, Report> = emptyMap(),
     val now: Long = System.currentTimeMillis(),
     val loading: Boolean = true,
-    val readFailed: Boolean = false
+    val readFailed: Boolean = false,
+    val refreshFailed: Boolean = false
 )
 
 
 class ScoutViewModel(app: Application) : AndroidViewModel(app) {
     private val repository = (app as SeatScoutApp).repository
+
+    private val signInMessages = Channel<String>(Channel.BUFFERED)
+    internal val commentSignInMessages = signInMessages.receiveAsFlow()
+    private var completingCommentSignIn = false
+
+    internal fun completeCommentSignIn(code: String?) {
+        if (completingCommentSignIn) return
+        completingCommentSignIn = true
+        viewModelScope.launch {
+            val message = try {
+                requireNotNull(code)
+                LocationCommentRepository(SupabaseProvider.forComments(getApplication())).completeSignIn(code)
+                "Signed in. You can now post comments anonymously."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                "Couldn’t sign in. Request a new link and open it on this device."
+            } finally {
+                completingCommentSignIn = false
+            }
+            signInMessages.send(message)
+        }
+    }
 
     private val studyAreaRepository by lazy { StudyAreaRepository() }
     private val _studyAreas = MutableStateFlow<List<StudyArea>>(emptyList())
@@ -73,6 +101,20 @@ class ScoutViewModel(app: Application) : AndroidViewModel(app) {
     internal val saveError = MutableStateFlow(false)
     internal val savedArea = MutableStateFlow<String?>(null)
 
+    private val refreshFailed = MutableStateFlow(false)
+
+    internal suspend fun refreshReports() {
+        try {
+            repository.refresh()
+            refreshFailed.value = false
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            android.util.Log.e("ScoutViewModel", "Could not refresh reports; keeping cache", error)
+            refreshFailed.value = true
+        }
+    }
+
     private val clock = flow {
         while (true) {
             emit(Unit)
@@ -80,8 +122,8 @@ class ScoutViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    internal val state = combine(repository.reports, clock) { reports, _ ->
-        ScoutState(reports.associateBy { it.areaId }, System.currentTimeMillis(), loading = false)
+    internal val state = combine(repository.reports, clock, refreshFailed) { reports, _, failed ->
+        ScoutState(reports.associateBy { it.areaId }, System.currentTimeMillis(), loading = false, refreshFailed = failed)
     }.catch { emit(ScoutState(loading = false, readFailed = true)) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(0), ScoutState())
 

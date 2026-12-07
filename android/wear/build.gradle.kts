@@ -1,5 +1,5 @@
 plugins {
-    id("com.android.application") version "9.0.1"
+    id("com.android.application") version "9.4.1"
 }
 
 val demoCapture = providers.gradleProperty("demoCapture").isPresent

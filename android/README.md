@@ -33,7 +33,18 @@ Git ignores local.properties. Keep it out of source archives. The Android SDK re
 - **Find a place from a photo** reads a campus sign or labeled map using the bundled ML Kit Latin text recognizer. Choose a match to open its pin and inspect its rooms. Blurry signs or photographs without identifying words can return no match. The system photo picker grants access to the selected image. Decoding is size-limited, and the app processes pixels in memory on the device. Seating and noise require student observations.
 - **Map** lets students explore buildings, switch campuses and open rooms. **Saved** retains selected rooms on that device.
 - **Update conditions** records seating and atmosphere separately. Review both values before saving. Observations expire after 30 minutes. Room access and availability can change independently of published information. Each location links to its BU source.
+- **Comments** shows the latest comments on each space. Anyone can read them. To post, request a sign-in link at a `@bu.edu` address and open it on the same Android device. Readers see “Anonymous” and the posting date. The database keeps a private account ID for each comment.
 - **Watch** presents campus, building and room lists, bookmarks and an external map action. Phone-to-watch account or report synchronization belongs to a later backend integration.
+
+## Enable comments in Supabase
+
+1. Run [comments.sql](supabase/comments.sql) in the Supabase SQL Editor for the project that contains `public.study_area`. The app uses the existing `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in `android/local.properties`.
+2. In Authentication, enable the Email provider and **Confirm email**. Use Supabase’s default **Confirm sign up** and **Magic link** templates. Under **URL Configuration**, add `edu.bu.seatscout://comment-sign-in` to **Redirect URLs**. SeatScout uses that URL with PKCE to finish sign-in on the Android device that requested the link. [Supabase mobile redirects](https://supabase.com/docs/guides/auth/native-mobile-deep-linking)
+3. Set the **Before User Created** Auth hook to `public.seat_scout_bu_signup`. It restricts new permanent accounts to `@bu.edu` and allows the anonymous accounts used by condition reports. Keep anonymous sign-ins enabled for those reports. The comments table independently requires a verified BU email for every post. [Auth hook setup](https://supabase.com/docs/guides/auth/auth-hooks/before-user-created-hook?language=sql)
+
+Supabase’s built-in mailer only delivers to approved project team addresses and has a low send limit. Use a pre-authorized `@bu.edu` inbox for the demo. [Built-in mailer limits](https://supabase.com/docs/guides/auth/auth-smtp)
+
+Run [comment_reports.sql](supabase/comment_reports.sql) after the comments migration to enable **Report** on discussion comments. A verified BU account can report each comment once. Project admins can review the private `location_comment_reports` table in Supabase and look up the comment by ID.
 
 ## Where to make changes
 
