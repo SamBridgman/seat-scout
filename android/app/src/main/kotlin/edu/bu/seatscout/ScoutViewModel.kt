@@ -68,7 +68,11 @@ class ScoutViewModel(app: Application) : AndroidViewModel(app) {
         val current = _nearby.value
         if (current.locating) return
         _nearby.value = current.copy(locating = true, error = null)
-        viewModelScope.launch { _nearby.value = findNearbyLocation(getApplication()) }
+        viewModelScope.launch {
+            val fix = findNearbyLocation(getApplication())
+            _nearby.value = if (fix.position != null || !getApplication<Application>().hasLocationPermission()) fix
+                else fix.copy(position = current.position, approximate = current.position != null)
+        }
     }
 
     internal fun locationPermissionDenied() {

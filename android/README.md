@@ -21,6 +21,41 @@ Open your development project’s **Connect** dialog in Supabase and add the pro
 
 For Discover, the project needs a populated `public.study_area` table readable by the `anon` and `authenticated` roles. The [catalog repository](app/src/main/kotlin/edu/bu/seatscout/data/StudyAreaRepository.kt) lists the expected fields. To test submissions on a development project, enable anonymous sign-ins and apply [reports.sql](supabase/reports.sql) once after the catalog table exists.
 
+## Contributor rewards
+
+Apply [rewards.sql](supabase/rewards.sql) after the reports schema. New reports submitted during an active round earn one credit per account, room, and Boston calendar day. The five accounts with the most credits qualify, with ties broken by earliest first credit and then account ID. **Discover → Contributor rewards** shows the ranking, deadline, and draw result using public contributor codes.
+
+Open a round from the Supabase SQL Editor as the project owner. Here is an example with a seven-day window.
+
+```sql
+INSERT INTO public.reward_rounds (prize_label, starts_at, ends_at)
+VALUES ('Campus bookstore gift card', now(), now() + interval '7 days')
+RETURNING id;
+```
+
+After the round closes, draw one winner. The draw requires five contributors and records the finalists and winner.
+
+```sql
+SELECT public.reward_draw('<round UUID>'::uuid);
+```
+
+After obtaining the gift card, enter its redemption code in the SQL Editor. The winner can reveal the code from the same signed-in app session. Only the winner’s account can read it through the app.
+
+```sql
+UPDATE public.reward_rounds
+SET gift_card_code = '<redemption code>'
+WHERE id = '<round UUID>'::uuid AND winner_id IS NOT NULL AND gift_card_code IS NULL;
+```
+
+Reports currently use anonymous Supabase accounts. The public ranking identifies accounts by contributor code. The organizer handles gift-card purchase and any eligibility verification.
+
+Run the rewards database test from the repository root. It uses an isolated in-memory database.
+
+```powershell
+npm.cmd install --prefix android/app/build/reward-sql-check --no-save --ignore-scripts @electric-sql/pglite
+node android/supabase/rewards.test.mjs
+```
+
 ## Map setup
 
 The bundled offline map works immediately. It has 15 distinct street-address pins, selectable rooms, zoom and pan, and 953 segments of public road geometry. The coordinates describe buildings. Two libraries or multiple rooms can share one address. Pins come from the [City of Boston SAM locator](https://geocoder.boston.gov/arcgis/rest/services/SAMLocator/GeocodeServer). Streets come from [U.S. Census TIGERweb](https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Transportation/MapServer).
@@ -31,7 +66,9 @@ To enable Google tiles, enable Maps SDK for Android and billing in the Google Cl
 MAPS_API_KEY=YOUR_RESTRICTED_KEY
 ```
 
-Git ignores local.properties. Keep it out of source archives. The Android SDK reads the key from the built app manifest, so package and certificate restrictions matter. After rebuilding, the Map tab can switch between Google and offline maps. An enabled key, network access and compatible Google Play services are needed to see Google tiles. “Open in maps” on a space opens an installed map application.
+Git ignores local.properties. Keep it out of source archives. The Android SDK reads the key from the built app manifest, so package and certificate restrictions matter. After rebuilding, the Map tab can switch between Google street tiles and the offline map. An enabled key, network access and compatible Google Play services are needed to see Google tiles. Space and stop links open Seat Scout’s campus map.
+
+The phone computes walking paths and directions on-device using the bundled [Boston pedestrian network](app/src/main/res/raw/campus_walkways.json). The network is derived from the December 7, 2026 Boston extract of [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and is distributed under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). Routing covers the BU campuses and nearby streets. Walking times are estimates, and coverage depends on mapped pedestrian access.
 
 ## Live MBTA departures
 
@@ -45,7 +82,7 @@ The [MBTA V3 API](https://api-v3.mbta.com/) accepts small demo requests without 
 - **Find a place from a photo** opens Android’s Photos picker and reads the selected sign or map on the device. Choose a match to open its map pin. For emulator demos, import the [College of Communication photo](app/src/main/res/drawable-nodpi/library_communication.webp) and the [College of General Studies sign](demo-photos/college-of-general-studies.webp) into the emulator’s Pictures library.
 - **Map** lets students explore buildings, switch campuses and open rooms. **Saved** retains selected rooms on that device.
 - **Update conditions** records seating and atmosphere separately. Review both values before saving. Observations expire after 30 minutes. Room access and availability can change independently of published information. Each location links to its BU source.
-- **Watch** presents campus, building and room lists, bookmarks and an external map action. Phone-to-watch account or report synchronization belongs to a later backend integration.
+- **Watch** presents campus, building and room lists, bookmarks and an offline campus map that highlights the selected building.
 
 ## Where to make changes
 

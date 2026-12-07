@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun Details(area: StudyArea, state: ScoutState, favorite: Boolean, saved: Boolean, showTransit: Boolean, heroMotion: Modifier,
-    onBack: () -> Unit, onFavorite: () -> Unit, onReport: () -> Unit) {
+    onBack: () -> Unit, onFavorite: () -> Unit, onOpenMap: (MapWalk?) -> Unit, onReport: () -> Unit) {
     val context = LocalContext.current
     var actionError by rememberSaveable { mutableStateOf<String?>(null) }
     fun openLink(uri: Uri, error: String) {
@@ -39,7 +39,7 @@ internal fun Details(area: StudyArea, state: ScoutState, favorite: Boolean, save
             val photo = libraryPhoto(area)
             SpaceHero(area, photo, favorite, heroMotion, onBack, onFavorite)
             campusCoordinates[area.address]?.let { origin ->
-                TransitPanel(origin, showTransit) { openLink(it, "No maps app or browser is available on this device.") }
+                TransitPanel(origin, area, showTransit) { onOpenMap(it) }
             }
             DetailPanel {
                 Heading("Observed conditions")
@@ -58,12 +58,11 @@ internal fun Details(area: StudyArea, state: ScoutState, favorite: Boolean, save
                 if (area.access.isNotBlank()) CatalogFact("Access", area.access)
                 if (area.campus.isNotBlank()) CatalogFact("Campus", area.campus)
             }
-            OutlinedButton(onClick = {
-                val destination = listOf(area.building, area.address, "Boston University")
-                    .filter { it.isNotBlank() }.joinToString(", ")
-                openLink(Uri.parse("geo:0,0?q=" + Uri.encode(destination)),
-                    "No map app is available on this device.")
-            }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Open in maps") }
+            if (area.address in campusCoordinates) {
+                OutlinedButton(onClick = { onOpenMap(null) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text("Show on campus map")
+                }
+            }
             if (area.sourceUrl.isNotBlank()) {
                 TextButton(onClick = {
                     openLink(Uri.parse(area.sourceUrl), "No browser is available on this device.")

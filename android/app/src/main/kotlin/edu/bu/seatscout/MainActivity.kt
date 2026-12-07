@@ -3,6 +3,7 @@ package edu.bu.seatscout
 import android.Manifest.permission.ACCESS_COARSE_LOCATION
 import android.Manifest.permission.ACCESS_FINE_LOCATION
 import android.net.Uri
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -21,18 +22,23 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import kotlinx.coroutines.delay
 
 private val Burgundy = Color(0xFF781D3B)
 private val Rose = Color(0xFFF7E5EB)
@@ -57,9 +63,11 @@ private val darkPalette = darkColorScheme(
 )
 
 class MainActivity : ComponentActivity() {
+    private var reminderLink by mutableStateOf<Uri?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent.action == "edu.bu.seatscout.OPEN_REMINDER") reminderLink = intent.data
         enableEdgeToEdge()
         setContent {
             val dark = isSystemInDarkTheme()
@@ -70,15 +78,20 @@ class MainActivity : ComponentActivity() {
                 }
             }
             MaterialTheme(colorScheme = if (dark) darkPalette else lightPalette) {
-                ScoutNavigation(viewModel())
+                ScoutNavigation(viewModel(), reminderLink) { reminderLink = null }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == "edu.bu.seatscout.OPEN_REMINDER") reminderLink = intent.data
     }
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun ScoutNavigation(model: ScoutViewModel) {
+private fun ScoutNavigation(model: ScoutViewModel, reminder: Uri?, onReminderOpened: () -> Unit) {
     val nav = rememberNavController()
     val state by model.state.collectAsStateWithLifecycle()
     val favorites by model.favorites.collectAsStateWithLifecycle()
@@ -86,6 +99,34 @@ private fun ScoutNavigation(model: ScoutViewModel) {
     val areas by model.studyAreas.collectAsStateWithLifecycle()
     val areasLoading by model.studyAreasLoading.collectAsStateWithLifecycle()
     val areasError by model.studyAreasError.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var mapRequest by rememberSaveable { mutableIntStateOf(0) }
+    var mapAreaId by rememberSaveable { mutableStateOf<String?>(null) }
+    var mapWalk by remember { mutableStateOf<MapWalk?>(null) }
+    LaunchedEffect(lifecycle, context) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                if (context.hasLocationPermission()) model.locate()
+                delay(12_000)
+            }
+        }
+    }
+    LaunchedEffect(reminder) {
+        val target = reminder ?: return@LaunchedEffect
+        when (target.host) {
+            CLASS_PLAN -> {
+                nav.popBackStack("browse", false)
+                mapAreaId = null
+                mapWalk = null
+                mapRequest++
+            }
+            TRANSIT_PLAN -> target.lastPathSegment?.let {
+                nav.navigate("details/${Uri.encode(it)}?transit=true") { launchSingleTop = true }
+            }
+        }
+        onReminderOpened()
+    }
 
     SharedTransitionLayout {
         val shared = this
@@ -102,6 +143,9 @@ private fun ScoutNavigation(model: ScoutViewModel) {
                     if (context.hasLocationPermission()) model.locate() else model.locationPermissionDenied()
                 }
                 Browse(state, favorites, areas, areasLoading, areasError, model::loadStudyAreas, nearby,
+                    openMapRequest = mapRequest,
+                    onRewards = { nav.navigate("rewards") { launchSingleTop = true } },
+                    requestedMapArea = areas.firstOrNull { it.id == mapAreaId }, requestedWalk = mapWalk,
                     roomMotion = { shared.roomBounds(it, visibility) },
                     onLocate = {
                         if (context.hasLocationPermission()) model.locate()
@@ -111,6 +155,7 @@ private fun ScoutNavigation(model: ScoutViewModel) {
                     nav.navigate("details/${Uri.encode(area.id)}?transit=$showTransit") { launchSingleTop = true }
                 }
             }
+            composable("rewards") { RewardsScreen { nav.popBackStack() } }
             composable(
                 "details/{areaId}?transit={transit}",
                 arguments = listOf(navArgument("transit") {
@@ -129,6 +174,12 @@ private fun ScoutNavigation(model: ScoutViewModel) {
                     showTransit = opensTransit, heroMotion = motion,
                     onBack = { nav.popBackStack() },
                     onFavorite = { model.toggleFavorite(area) },
+                    onOpenMap = { walk ->
+                        mapAreaId = area.id
+                        mapWalk = walk
+                        mapRequest++
+                        nav.popBackStack("browse", false)
+                    },
                     onReport = {
                         model.saveError.value = false
                         model.savedArea.value = null

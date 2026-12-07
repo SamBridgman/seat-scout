@@ -80,6 +80,7 @@ internal fun ReportScreen(area: StudyArea, model: ScoutViewModel, onBack: () -> 
                             CatalogFact("Atmosphere", atmosphere?.label.orEmpty())
                         }
                         Muted("Your report is sent to Seat-Scout and is current for 30 minutes.")
+                        Muted("During a rewards round, your first update for this room each day earns one credit.")
                         if (error) Text("Couldn’t save your report. Try again.", color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     }

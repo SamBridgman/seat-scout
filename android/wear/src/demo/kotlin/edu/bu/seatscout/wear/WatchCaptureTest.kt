@@ -38,10 +38,14 @@ class WatchCaptureTest {
         val saved = next(home, "Saved spaces")
         val entry = button(saved, "Alumni Medical Library\nL12 Quiet Study")
         capture(saved, "05-saved", entry)
-        val returned = next(saved, entry.text.toString())
-        button(returned, "Open in maps").performClick()
-        val destination = shadowOf(returned).nextStartedActivity
-        assertTrue(destination?.dataString?.contains("72%20East%20Concord") == true)
+        next(saved, entry.text.toString())
+    }
+
+    @Test fun openRoomMapInsideWatch() {
+        val details = launch(Intent().putExtra("area", "medical-l12"))
+        val map = next(details, "Show on campus map")
+        val mapContent = map.findViewById<ScrollView>(android.R.id.list).getChildAt(0) as ViewGroup
+        assertTrue((0 until mapContent.childCount).any { mapContent.getChildAt(it) is WatchCampusMap })
     }
 
     private fun launch(intent: Intent?): WatchActivity =

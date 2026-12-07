@@ -1,14 +1,13 @@
 package edu.bu.seatscout.wear
 
 import android.app.Activity
-import android.content.ActivityNotFoundException
+import android.Manifest
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
-import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.InputDevice
@@ -19,15 +18,38 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
 import edu.bu.seatscout.StudyArea
 import edu.bu.seatscout.sampleAreas
+import edu.bu.seatscout.CLASS_PLAN
+import edu.bu.seatscout.TRANSIT_PLAN
+import edu.bu.seatscout.STUDY_PLAN_PATH
+import edu.bu.seatscout.StudyPlan
+import edu.bu.seatscout.bostonTime
+import edu.bu.seatscout.campusCoordinates
+import edu.bu.seatscout.findNearbyLocation
+import edu.bu.seatscout.hasLocationPermission
+import edu.bu.seatscout.loadNearbyTransit
+import edu.bu.seatscout.TransitStop
+import com.google.android.gms.wearable.DataClient
+import com.google.android.gms.wearable.DataMapItem
+import com.google.android.gms.wearable.Wearable
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.io.IOException
 import kotlin.math.roundToInt
 
 class WatchActivity : Activity() {
     private lateinit var scroll: ScrollView
     private lateinit var column: LinearLayout
     private val bookmarks by lazy { getSharedPreferences("watch", MODE_PRIVATE) }
+    private val data by lazy { Wearable.getDataClient(this) }
+    private var transitRefresh: Job? = null
+    private var planText: TextView? = null
+    private var transitText: TextView? = null
+    private val onPlanChange = DataClient.OnDataChangedListener { readPlans() }
     private fun saved() = bookmarks.getStringSet("bookmarks", emptySet()).orEmpty()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -62,11 +84,15 @@ class WatchActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        planText = null
+        transitText = null
         column.removeAllViews()
         val area = sampleAreas.find { it.id == intent.getStringExtra("area") }
+        val mappedArea = sampleAreas.find { it.id == intent.getStringExtra("map") }
         val campus = intent.getStringExtra("campus")
         val building = intent.getStringExtra("building")
         when {
+            mappedArea != null -> showCampusMap(mappedArea)
             area != null -> details(area)
             intent.getBooleanExtra("saved", false) -> {
                 title("Saved spaces")
@@ -92,6 +118,17 @@ class WatchActivity : Activity() {
             }
             else -> {
                 title("Seat-Scout")
+                caption("Study plan")
+                planText = caption("Looking for a plan from your phone…")
+                data.addListener(onPlanChange)
+                readPlans()
+                caption("Nearby T and bus")
+                transitText = caption(if (hasLocationPermission()) "Finding nearby stops…" else "Allow location to see departures.")
+                if (hasLocationPermission()) refreshTransit()
+                else action("Use my location") {
+                    requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION), 1)
+                }
                 action("Saved spaces", accented = true) {
                     startActivity(Intent(this, WatchActivity::class.java).putExtra("saved", true))
                 }
@@ -99,6 +136,70 @@ class WatchActivity : Activity() {
             }
         }
         if (!isTaskRoot) action("Back") { finish() }
+    }
+
+    override fun onPause() {
+        data.removeListener(onPlanChange)
+        transitRefresh?.cancel()
+        super.onPause()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 1 && hasLocationPermission() && transitText != null) refreshTransit()
+    }
+
+    private fun caption(value: String): TextView = TextView(this).apply {
+        text = value
+        textSize = 13f
+        gravity = Gravity.CENTER
+        setTextColor(Color.WHITE)
+        setPadding(0, dp(5), 0, dp(7))
+        column.addView(this)
+    }
+
+    private fun readPlans() {
+        data.dataItems.addOnSuccessListener(this) { items ->
+            val now = System.currentTimeMillis()
+            val plans = try {
+                items.asSequence().filter { it.uri.path == STUDY_PLAN_PATH }.flatMap { item ->
+                    val values = DataMapItem.fromDataItem(item).dataMap
+                    sequenceOf(CLASS_PLAN, TRANSIT_PLAN).mapNotNull { StudyPlan.decode(values.getString(it)) }
+                }.filter { it.endsAt > now }.distinctBy { it.id }.sortedBy { it.leaveAt }.toList()
+            } finally { items.release() }
+            planText?.text = plans.joinToString("\n\n") { plan ->
+                val detail = if (plan.place.isBlank()) plan.title else "${plan.place} → ${plan.title}"
+                val leave = if (plan.leaveAt <= now) "Leave now" else "Leave by ${bostonTime(plan.leaveAt)}"
+                "$detail\n$leave${if (plan.reminder) " · Reminder set" else ""}"
+            }.ifEmpty { "No active plan. Make one on your phone." }
+        }.addOnFailureListener(this) { planText?.text = "Phone plan unavailable." }
+    }
+
+    private fun refreshTransit() {
+        transitRefresh?.cancel()
+        transitRefresh = CoroutineScope(Dispatchers.Main).launch {
+            while (true) {
+                val fix = findNearbyLocation(this@WatchActivity)
+                val point = fix.position
+                transitText?.text = if (point == null) fix.error ?: "Location unavailable." else try {
+                    val result = loadNearbyTransit(point.latitude, point.longitude, BuildConfig.MBTA_API_KEY)
+                    listOf(stopText("T", result.rail), stopText("Bus", result.bus)).joinToString("\n\n")
+                } catch (_: IOException) {
+                    "Live departures unavailable."
+                }
+                readPlans()
+                delay(45_000)
+            }
+        }
+    }
+
+    private fun stopText(label: String, stop: TransitStop?): String {
+        if (stop == null) return "$label · No nearby stop"
+        val departures = stop.departures.take(2).joinToString("\n") {
+            "${it.line} → ${it.destination} · ${bostonTime(it.departsAtMillis)}" +
+                if (it.isRealTime) "" else " (estimate)"
+        }
+        return "$label · ${stop.name}\n${departures.ifEmpty { "No live departures" }}"
     }
 
     private fun details(area: StudyArea) {
@@ -113,14 +214,17 @@ class WatchActivity : Activity() {
             bookmarks.edit().putStringSet("bookmarks", updated).apply()
             bookmark.text = saveLabel(area)
         }
-        action("Open in maps") {
-            val query = Uri.encode("${area.building}, ${area.address}, Boston, MA")
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$query")))
-            } catch (_: ActivityNotFoundException) {
-                Toast.makeText(this, "No maps app on this watch. Use the address above.", Toast.LENGTH_LONG).show()
-            }
-        }
+        if (area.address in campusCoordinates) action("Show on campus map") { open("map", area.id) }
+    }
+
+    private fun showCampusMap(area: StudyArea) {
+        title(area.building)
+        body(area.address)
+        val point = campusCoordinates[area.address] ?: return
+        column.addView(WatchCampusMap(this, point), LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(118)
+        ))
+        caption("Boston SAM · Census TIGERweb")
     }
 
     private fun saveLabel(area: StudyArea) = if (area.id in saved()) "Remove from saved" else "Save space"

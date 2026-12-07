@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -32,7 +33,12 @@ private fun meters(lng: Double, lat: Double) =
     Offset(((lng + 71.10) * 82240).toFloat(), ((42.35 - lat) * 111100).toFloat())
 
 @Composable
-internal fun OfflineCampusMap(addresses: List<String>, selected: String, modifier: Modifier, onSelect: (String) -> Unit) {
+internal fun OfflineCampusMap(
+    addresses: List<String>, selected: String, fitRequest: Int, modifier: Modifier,
+    origin: CampusCoordinate?, route: List<CampusCoordinate>, walkingLines: List<List<CampusCoordinate>>,
+    onPick: ((CampusCoordinate) -> Unit)?,
+    onSelect: (String) -> Unit
+) {
     val context = LocalContext.current
     val streetPaths by produceState<Pair<Path, Path>?>(null) {
         value = withContext(Dispatchers.Default) {
@@ -55,14 +61,26 @@ internal fun OfflineCampusMap(addresses: List<String>, selected: String, modifie
     val pins = remember(addresses) { addresses.associateWith {
         campusCoordinates.getValue(it).let { p -> meters(p.longitude, p.latitude) }
     } }
-    val left = pins.values.minOf { it.x }
-    val right = pins.values.maxOf { it.x }
-    val top = pins.values.minOf { it.y }
-    val bottom = pins.values.maxOf { it.y }
+    val routePoints = route.map { meters(it.longitude, it.latitude) }
+    val walkPoints = remember(walkingLines) {
+        walkingLines.map { line -> line.map { meters(it.longitude, it.latitude) } }
+    }
+    val userPoint = origin?.let { meters(it.longitude, it.latitude) }
+    val extent = if (routePoints.isEmpty()) pins.values + listOfNotNull(userPoint?.takeIf { p ->
+        pins.values.any { (it - p).getDistance() < 8_000 }
+    }) else routePoints + walkPoints.flatten()
+    val left = extent.minOf { it.x }
+    val right = extent.maxOf { it.x }
+    val top = extent.minOf { it.y }
+    val bottom = extent.maxOf { it.y }
     val midpoint = Offset((left + right) / 2, (top + bottom) / 2)
     var dimensions by remember { mutableStateOf(IntSize.Zero) }
     var zoom by remember(addresses) { mutableFloatStateOf(1f) }
     var pan by remember(addresses) { mutableStateOf(Offset.Zero) }
+    LaunchedEffect(fitRequest, route.lastOrNull(), walkingLines.isNotEmpty()) {
+        zoom = 1f
+        pan = Offset.Zero
+    }
     val screenCenter = Offset(dimensions.width / 2f, dimensions.height / 2f)
     val base = minOf(dimensions.width / ((right - left).coerceAtLeast(280f) * 1.17f),
         dimensions.height / ((bottom - top).coerceAtLeast(220f) * 1.25f)).coerceAtLeast(.001f)
@@ -75,6 +93,7 @@ internal fun OfflineCampusMap(addresses: List<String>, selected: String, modifie
     val major = if (dark) Color(0xff94a098) else Color(0xffb7a98f)
     val ink = MaterialTheme.colorScheme.primary
     val currentSelect by rememberUpdatedState(onSelect)
+    val currentPick by rememberUpdatedState(onPick)
     LaunchedEffect(selected, addresses, dimensions) {
         if (dimensions.width > 0) {
             val p = screen(pins.getValue(selected))
@@ -94,7 +113,10 @@ internal fun OfflineCampusMap(addresses: List<String>, selected: String, modifie
                 }
             }
             .pointerInput(addresses, scale, pan, dimensions) {
-                detectTapGestures { tap ->
+                detectTapGestures(onLongPress = { tap ->
+                    val point = midpoint + (tap - screenCenter - pan) / scale
+                    currentPick?.invoke(CampusCoordinate(42.35 - point.y / 111100.0, point.x / 82240.0 - 71.10))
+                }) { tap ->
                     val nearest = pins.minByOrNull { (screen(it.value) - tap).getDistance() }
                     if (nearest != null && (screen(nearest.value) - tap).getDistance() <= radius) currentSelect(nearest.key)
                 }
@@ -106,6 +128,11 @@ internal fun OfflineCampusMap(addresses: List<String>, selected: String, modifie
                     drawPath(majorPath, major, style = Stroke(3.dp.toPx()/scale))
                 }
             }
+            for (line in walkPoints) {
+                line.zipWithNext().forEach { (a, b) ->
+                    drawLine(ink, screen(a), screen(b), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+                }
+            }
             for ((_, pt) in pins) {
                 drawCircle(Color.White, 6.dp.toPx(), screen(pt))
                 drawCircle(Color(0xff6c4355), 4.dp.toPx(), screen(pt))
@@ -114,9 +141,12 @@ internal fun OfflineCampusMap(addresses: List<String>, selected: String, modifie
             drawCircle(ink.copy(alpha = .20f), 17.dp.toPx(), active)
             drawCircle(Color.White, 10.dp.toPx(), active)
             drawCircle(ink, 7.dp.toPx(), active)
-        }
-        Surface(Modifier.align(Alignment.TopEnd).padding(6.dp), shape = MaterialTheme.shapes.medium) {
-            TextButton(onClick = { zoom = 1f; pan = Offset.Zero }) { Text("Fit pins") }
+            if (routePoints.size == 3) drawCircle(ink, 8.dp.toPx(), screen(routePoints[1]))
+            routePoints.lastOrNull()?.let { drawCircle(ink, 9.dp.toPx(), screen(it)) }
+            userPoint?.let {
+                drawCircle(Color.White, 8.dp.toPx(), screen(it))
+                drawCircle(Color(0xff1769c4), 6.dp.toPx(), screen(it))
+            }
         }
         Surface(Modifier.align(Alignment.BottomStart), color = MaterialTheme.colorScheme.surface.copy(alpha = .94f)) {
             Text("Boston SAM · U.S. Census TIGERweb", Modifier.padding(5.dp), style = MaterialTheme.typography.labelSmall)

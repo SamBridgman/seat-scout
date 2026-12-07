@@ -35,7 +35,8 @@ internal data class TransitDeparture(
     val arrivalAtMillis: Long,
     val departsAtMillis: Long,
     val leaveByMillis: Long,
-    val isRealTime: Boolean
+    val isRealTime: Boolean,
+    val id: String = ""
 )
 
 internal const val TRANSIT_BOARDING_BUFFER_MINUTES = 2
@@ -129,7 +130,8 @@ private fun List<JSONObject>.departures(
         val line = route.stringOrNull("short_name") ?: route.stringOrNull("long_name") ?: routeId
         TransitDeparture(
             line, destination, arrival, departure,
-            leaveByMillis(minOf(arrival, departure), walkMinutes), !isBus || uncertainty != 300
+            leaveByMillis(minOf(arrival, departure), walkMinutes), !isBus || uncertainty != 300,
+            "${row.relationshipId("trip") ?: row.getString("id")}:${row.relationshipId("stop").orEmpty()}"
         )
     }.sortedBy { it.arrivalAtMillis }
     val firstCatchable = upcoming.firstOrNull { it.leaveByMillis >= now }

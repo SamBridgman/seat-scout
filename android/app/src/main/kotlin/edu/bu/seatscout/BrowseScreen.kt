@@ -1,7 +1,6 @@
 package edu.bu.seatscout
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -28,13 +27,12 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -59,6 +57,10 @@ internal fun Browse(
     nearby: NearbyLocation,
     roomMotion: @Composable (String) -> Modifier,
     onLocate: () -> Unit,
+    openMapRequest: Int = 0,
+    requestedMapArea: StudyArea? = null,
+    requestedWalk: MapWalk? = null,
+    onRewards: (() -> Unit)? = null,
     openArea: (StudyArea, Boolean) -> Unit
 ) {
     var tab by rememberSaveable { mutableStateOf(Section.DISCOVER) }
@@ -80,6 +82,26 @@ internal fun Browse(
     }
     val tabState = rememberSaveableStateHolder()
     val glass = rememberGlassScene().takeUnless { keyboardOpen }
+    var appliedMapRequest by rememberSaveable { mutableIntStateOf(0) }
+    var walk by remember { mutableStateOf<MapWalk?>(null) }
+    LaunchedEffect(openMapRequest) {
+        if (openMapRequest != appliedMapRequest) {
+            appliedMapRequest = openMapRequest
+            focusedAreaId = requestedMapArea?.id
+            selectedCampus = requestedMapArea?.campus
+            namedRoom = requestedMapArea != null
+            walk = requestedWalk
+            mapFocusRequest++
+            tab = Section.MAP
+        }
+    }
+    var askedForMapLocation by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(tab) {
+        if (tab == Section.MAP && !askedForMapLocation && nearby.position == null && !nearby.locating) {
+            askedForMapLocation = true
+            onLocate()
+        }
+    }
     var dockHeight by remember { mutableStateOf(92.dp) }
 
     fun openMap(campus: String? = null, areaId: String? = null, roomNamed: Boolean = false) {
@@ -87,6 +109,7 @@ internal fun Browse(
         selectedCampus = campus
         focusedAreaId = areaId
         namedRoom = roomNamed
+        walk = null
         if (areaId != null) mapFocusRequest++
         tab = Section.MAP
     }
@@ -133,9 +156,13 @@ internal fun Browse(
                     ) {
                         val columns = if (maxWidth >= 620.dp) 2 else 1
                         val rows = remember(places, columns) { places.groupBy { it.building }.entries.chunked(columns) }
+                        val listState = rememberLazyListState()
+                        LaunchedEffect(section, mapFocusRequest) {
+                            if (section == Section.MAP && mapFocusRequest > 0) listState.scrollToItem(0)
+                        }
                         LazyColumn(
                             modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
-                            state = rememberLazyListState(),
+                            state = listState,
                             contentPadding = PaddingValues(
                                 start = 20.dp, end = 20.dp, top = 14.dp,
                                 bottom = if (keyboardOpen) 14.dp else dockHeight + 16.dp
@@ -159,6 +186,9 @@ internal fun Browse(
                                                     openMap(match.area.campus, match.area.id, match.roomNamed)
                                                 }
                                             }
+                                            if (!filtered && !keyboardOpen && onRewards != null) {
+                                                TextButton(onClick = onRewards) { Text("Contributor rewards") }
+                                            }
                                             if (areas.isNotEmpty()) {
                                                 ResultsHeading(if (filtered) "Search results" else "Around campus", places.size)
                                             }
@@ -166,16 +196,15 @@ internal fun Browse(
                                         Section.MAP -> {
                                             PageTitle("Campus map")
                                             if (areas.isNotEmpty()) {
-                                                key(mapFocusRequest) {
-                                                    CampusSpaceMap(places, places.find { it.id == focusedAreaId }, namedRoom) {
-                                                        openArea(it, false)
-                                                    }
-                                                }
                                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                     ScoutFilterChip("All campuses", selectedCampus == null) { openMap() }
                                                     campuses.forEach { campus ->
                                                         ScoutFilterChip(campus, selectedCampus == campus) { openMap(campus) }
                                                     }
+                                                }
+                                                key(mapFocusRequest) {
+                                                    CampusSpaceMap(places, places.find { it.id == focusedAreaId }, namedRoom, areas,
+                                                        nearby, onLocate, walk) { openArea(it, false) }
                                                 }
                                                 ResultsHeading("Study spaces", places.size)
                                             }
@@ -319,13 +348,15 @@ private fun CampusHero(onExplore: () -> Unit) {
                 Text("Seat Scout", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 PageTitle("Find a study space")
                 Row(
-                    modifier = Modifier.glassPress(press).glassSurface(CircleShape, PhotoGlassTint, scene, dark = true)
-                        .padding(start = 16.dp, end = 12.dp, top = 11.dp, bottom = 11.dp),
+                    modifier = Modifier.heightIn(min = 48.dp).glassPress(press)
+                        .glassSurface(CircleShape, PhotoGlassTint, scene, dark = true)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text("Explore campus", style = MaterialTheme.typography.titleSmall)
-                    LineIcon(StrokeIcon.NEXT)
+                    Icon(painterResource(R.drawable.ic_hero_next), contentDescription = null,
+                        modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -414,10 +445,7 @@ private fun ScoutDock(
             NavigationBarItem(
                 selected = section == selected,
                 onClick = { onSelect(section) },
-                icon = {
-                    val lift = animateFloatAsState(if (section == selected) -2f else 0f, label = "Tab icon")
-                    Box(Modifier.graphicsLayer { translationY = lift.value.dp.toPx() }) { SectionIcon(section) }
-                },
+                icon = { SectionIcon(section) },
                 label = { Text(if (section == Section.DISCOVER && LocalDensity.current.fontScale > 1.3f)
                     "Find" else section.label, fontWeight = FontWeight.SemiBold) },
                 colors = NavigationBarItemDefaults.colors(
@@ -434,28 +462,12 @@ private fun ScoutDock(
 
 @Composable
 private fun SectionIcon(section: Section) {
-    val color = LocalContentColor.current
-    Canvas(Modifier.size(22.dp)) {
-        val w = size.width
-        val s = w / 24f
-        fun stroke(path: Path) = drawPath(path, color, style = Stroke(1.8f * s))
-        when (section) {
-            Section.DISCOVER -> {
-                drawCircle(color, radius = w * .43f, style = Stroke(1.8f * s))
-                stroke(Path().apply { moveTo(16 * s, 8 * s); lineTo(14 * s, 14 * s)
-                    lineTo(8 * s, 16 * s); lineTo(10 * s, 10 * s); close() })
-            }
-            Section.MAP -> stroke(Path().apply {
-                moveTo(2 * s, 6 * s); lineTo(8 * s, 3 * s); lineTo(16 * s, 6 * s); lineTo(22 * s, 3 * s)
-                lineTo(22 * s, 18 * s); lineTo(16 * s, 21 * s); lineTo(8 * s, 18 * s); lineTo(2 * s, 21 * s); close()
-                moveTo(8 * s, 3 * s); lineTo(8 * s, 18 * s); moveTo(16 * s, 6 * s); lineTo(16 * s, 21 * s)
-            })
-            Section.SAVED -> stroke(Path().apply {
-                moveTo(6 * s, 3 * s); lineTo(18 * s, 3 * s); lineTo(18 * s, 21 * s)
-                lineTo(12 * s, 17 * s); lineTo(6 * s, 21 * s); close()
-            })
-        }
+    val icon = when (section) {
+        Section.DISCOVER -> R.drawable.ic_dock_discover
+        Section.MAP -> R.drawable.ic_dock_map
+        Section.SAVED -> R.drawable.ic_dock_saved
     }
+    Icon(painterResource(icon), contentDescription = null)
 }
 
 @Composable
