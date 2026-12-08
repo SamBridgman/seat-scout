@@ -1,6 +1,6 @@
 # Apply the Seat-Scout redesign
 
-This is a **local Figma development plugin**, not a running app or Google Maps integration.
+This local Figma development plugin records an earlier Seat-Scout design. It updates an editable prototype with illustrative maps and reports. For the working phone and watch apps, use the [Android setup guide](../../android/README.md).
 
 1. Open the existing SeatScout file in the Figma desktop app.
 2. Import this folder's `manifest.json` as a local development plugin.

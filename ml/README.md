@@ -1,4 +1,6 @@
-# Seat-Scout condition estimates (ML, plan A)
+# Seat-Scout condition estimates
+
+This experimental backend module is separate from the Android and Wear OS demo. The native apps do not call its estimate endpoint.
 
 Most rooms have no fresh report most of the time, so the app shows "unknown". This module estimates seating and atmosphere for every room from the history of student reports, so a room can show "usually busy around now (based on 12 reports)" when no fresh report exists.
 

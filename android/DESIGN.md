@@ -10,12 +10,12 @@ The navigation dock floats above scrolling content and makes room for the keyboa
 
 Discover opens a real geographic map with published municipal coordinates. Its initial illustration is the entry point. On the Map screen, a selected address reveals its building and available catalog entries. The offline map draws Census street geometry. The phone can also display Google Maps when built with a restricted Maps SDK for Android key. Source and access details remain available through each room.
 
-The photo picker feeds a bundled, on-device text recognizer. Location suggestions show the matched building or room. The student confirms a result before opening the pin. A photograph without a readable campus label produces a recovery prompt. Reports use a separate three-step seating, atmosphere and review flow. Their timestamps and success messages describe storage on the current device.
+The photo picker uses a bundled, on-device text recognizer. The student confirms a building or room match before opening its pin. If the photo has no readable campus label, the app offers another try. Reports ask for seating and atmosphere separately. The app confirms success after Supabase saves the report and returns its timestamp.
 
 Navigation uses short native transitions and Material press feedback. Scroll, safe-area and keyboard insets keep interactive controls reachable. See README.md for key configuration, source files and backend boundaries.
 
 ## Watch
 
-The Wear OS app uses the shared catalog and scrollable native controls sized for a watch display. Students select a campus, building and space, then read its address and access information, save it locally or open directions. Phone and watch bookmarks currently live on their respective devices.
+The Wear OS app uses the bundled catalog and scrollable native buttons. Students select a campus, building, and room to see its address and access information. They can bookmark the room or open its pin on the offline map. Each device keeps its own bookmarks. Paired devices can share study plans.
 
 The design uses Apple-inspired material hierarchy with native Android interactions. Unslop direction adapted from [Damir Sokolovsky](https://heydamir.design/unslop), CC BY 4.0.
