@@ -186,8 +186,7 @@ internal fun Browse(
                                                     openMap(match.area.campus, match.area.id, match.roomNamed)
                                                 }
                                             }
-                                            if (BuildConfig.ENABLE_CONTRIBUTOR_REWARDS &&
-                                                !filtered && !keyboardOpen && onRewards != null) {
+                                            if (!filtered && !keyboardOpen && onRewards != null) {
                                                 TextButton(onClick = onRewards) { Text("Contributor rewards") }
                                             }
                                             if (areas.isNotEmpty()) {

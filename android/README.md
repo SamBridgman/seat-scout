@@ -23,7 +23,9 @@ For Discover, the project needs a populated `public.study_area` table readable b
 
 ## Contributor rewards
 
-Apply [rewards.sql](supabase/rewards.sql) after the reports schema, then build the phone APK with `./gradlew.bat :app:assembleDebug -PenableContributorRewards` to show **Discover → Contributor rewards**. New reports submitted during an active round earn one credit per account, room, and Boston calendar day. The five accounts with the most credits qualify, with ties broken by earliest first credit and then account ID. The screen shows the ranking, deadline, and draw result using public contributor codes.
+**Discover → Contributor rewards** shows a labeled sample leaderboard and winner in the default phone build. The preview works offline. To use live rewards, apply [rewards.sql](supabase/rewards.sql) after the reports schema, then build the phone APK with `./gradlew.bat :app:assembleDebug -PenableContributorRewards`.
+
+New reports submitted during an active round earn one credit per account, room, and Boston calendar day. The five accounts with the most credits qualify, with ties broken by earliest first credit and then account ID. The live screen shows the ranking, deadline, and draw result using public contributor codes.
 
 Open a round from the Supabase SQL Editor as the project owner. Here is an example with a seven-day window.
 

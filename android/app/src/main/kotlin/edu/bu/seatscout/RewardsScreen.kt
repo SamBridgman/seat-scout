@@ -40,6 +40,24 @@ private data class GiftCard(val code: String?)
 @Serializable
 private data class Prize(val id: String, val label: String, val ready: Boolean)
 
+private val previewRound = RewardStatus(
+    roundLabel = "Sample campus bookstore gift card round",
+    endsAt = null,
+    closed = true,
+    drawn = true,
+    leaders = listOf(
+        Contributor(1, "A01", 12),
+        Contributor(2, "B02", 10),
+        Contributor(3, "C03", 8),
+        Contributor(4, "D04", 7),
+        Contributor(5, "E05", 5)
+    ),
+    contributor = null,
+    ownCount = 0,
+    winner = "C03",
+    prizes = emptyList()
+)
+
 @Composable
 internal fun RewardsScreen(onBack: () -> Unit) {
     var status by remember { mutableStateOf<RewardStatus?>(null) }
@@ -47,6 +65,7 @@ internal fun RewardsScreen(onBack: () -> Unit) {
     var failed by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     LaunchedEffect(reload) {
+        if (!BuildConfig.ENABLE_CONTRIBUTOR_REWARDS) return@LaunchedEffect
         loading = true
         failed = false
         try {
@@ -68,6 +87,10 @@ internal fun RewardsScreen(onBack: () -> Unit) {
             PageTitle("Contributor rewards")
             val current = status
             when {
+                !BuildConfig.ENABLE_CONTRIBUTOR_REWARDS -> {
+                    Muted("Demo preview with sample rankings and a sample winner. No prize is awarded.")
+                    RewardLeaderboard(previewRound)
+                }
                 failed -> {
                     Muted("Couldn’t load contributor rewards.")
                     TextButton(onClick = { reload++ }) { Text("Try again") }
@@ -150,6 +173,6 @@ private fun RewardLeaderboard(status: RewardStatus) {
             }
         }
     }
-    Muted("Your credited reports: ${status.ownCount}")
+    if (status.contributor != null) Muted("Your credited reports: ${status.ownCount}")
     Muted("One credit per room each Boston calendar day. Ties go to whoever earned their first credit earlier. The organizer draws one winner at random from the top five.")
 }
