@@ -23,7 +23,7 @@ For Discover, the project needs a populated `public.study_area` table readable b
 
 ## Contributor rewards
 
-Apply [rewards.sql](supabase/rewards.sql) after the reports schema. New reports submitted during an active round earn one credit per account, room, and Boston calendar day. The five accounts with the most credits qualify, with ties broken by earliest first credit and then account ID. **Discover → Contributor rewards** shows the ranking, deadline, and draw result using public contributor codes.
+Apply [rewards.sql](supabase/rewards.sql) after the reports schema, then build the phone APK with `./gradlew.bat :app:assembleDebug -PenableContributorRewards` to show **Discover → Contributor rewards**. New reports submitted during an active round earn one credit per account, room, and Boston calendar day. The five accounts with the most credits qualify, with ties broken by earliest first credit and then account ID. The screen shows the ranking, deadline, and draw result using public contributor codes.
 
 Open a round from the Supabase SQL Editor as the project owner. Here is an example with a seven-day window.
 
@@ -82,7 +82,18 @@ The [MBTA V3 API](https://api-v3.mbta.com/) accepts small demo requests without 
 - **Find a place from a photo** opens Android’s Photos picker and reads the selected sign or map on the device. Choose a match to open its map pin. For emulator demos, import the [College of Communication photo](app/src/main/res/drawable-nodpi/library_communication.webp) and the [College of General Studies sign](demo-photos/college-of-general-studies.webp) into the emulator’s Pictures library.
 - **Map** lets students explore buildings, switch campuses and open rooms. **Saved** retains selected rooms on that device.
 - **Update conditions** records seating and atmosphere separately. Review both values before saving. Observations expire after 30 minutes. Room access and availability can change independently of published information. Each location links to its BU source.
+- **Comments** shows the latest comments on each space. Anyone can read them. To post, request a sign-in link at a `@bu.edu` address and open it on the same Android device. Readers see “Anonymous” and the posting date. The database keeps a private account ID for each comment.
 - **Watch** presents campus, building and room lists, bookmarks and an offline campus map that highlights the selected building.
+
+## Enable comments in Supabase
+
+1. Run [comments.sql](supabase/comments.sql) in the Supabase SQL Editor for the project that contains `public.study_area`. The app uses the existing `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in `android/local.properties`.
+2. In Authentication, enable the Email provider and **Confirm email**. Use Supabase’s default **Confirm sign up** and **Magic link** templates. Under **URL Configuration**, add `edu.bu.seatscout://comment-sign-in` to **Redirect URLs**. SeatScout uses that URL with PKCE to finish sign-in on the Android device that requested the link. [Supabase mobile redirects](https://supabase.com/docs/guides/auth/native-mobile-deep-linking)
+3. Set the **Before User Created** Auth hook to `public.seat_scout_bu_signup`. It restricts new permanent accounts to `@bu.edu` and allows the anonymous accounts used by condition reports. Keep anonymous sign-ins enabled for those reports. The comments table independently requires a verified BU email for every post. [Auth hook setup](https://supabase.com/docs/guides/auth/auth-hooks/before-user-created-hook?language=sql)
+
+Supabase’s built-in mailer only delivers to approved project team addresses and has a low send limit. Use a pre-authorized `@bu.edu` inbox for the demo. [Built-in mailer limits](https://supabase.com/docs/guides/auth/auth-smtp)
+
+Run [comment_reports.sql](supabase/comment_reports.sql) after the comments migration to enable **Report** on discussion comments. A verified BU account can report each comment once. Project admins can review the private `location_comment_reports` table in Supabase and look up the comment by ID.
 
 ## Where to make changes
 

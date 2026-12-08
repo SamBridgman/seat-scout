@@ -9,6 +9,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
@@ -31,10 +32,15 @@ internal data class Report(
 )
 
 internal const val MINUTE_MS = 60_000L
+internal const val REPORT_CLOCK_SKEW_MS = 2 * MINUTE_MS
 
 internal fun Report.freshAgeMinutes(now: Long): Long? {
     val age = now - savedAt
-    return if (age in 0 until 30 * MINUTE_MS) age / MINUTE_MS else null
+    // Supabase timestamps can be slightly ahead of a phone/emulator clock.
+    // Keep a bounded tolerance so valid new reports appear immediately.
+    return if (age >= -REPORT_CLOCK_SKEW_MS && age < 30 * MINUTE_MS) {
+        age.coerceAtLeast(0) / MINUTE_MS
+    } else null
 }
 
 @Dao
@@ -44,6 +50,18 @@ internal interface ReportDao {
 
     @Upsert
     suspend fun save(report: Report)
+
+    @Query("DELETE FROM reports")
+    suspend fun clear()
+
+    @Upsert
+    suspend fun saveAll(reports: List<Report>)
+
+    @Transaction
+    suspend fun replaceAll(reports: List<Report>) {
+        clear()
+        saveAll(reports)
+    }
 }
 
 @Database(entities = [Report::class], version = 1)
@@ -54,14 +72,7 @@ internal abstract class SeatScoutDatabase : RoomDatabase() {
 internal interface ReportRepository {
     val reports: Flow<List<Report>>
     suspend fun save(area: StudyArea, seats: Seats, atmosphere: Atmosphere)
-}
-
-internal class RoomReportRepository(private val dao: ReportDao) : ReportRepository {
-    override val reports = dao.observeReports()
-    override suspend fun save(area: StudyArea, seats: Seats, atmosphere: Atmosphere) {
-        dao.save(Report(area.id, seats, atmosphere, System.currentTimeMillis()))
-        
-    }
+    suspend fun refresh() {}
 }
 
 open class SeatScoutApp : Application() {

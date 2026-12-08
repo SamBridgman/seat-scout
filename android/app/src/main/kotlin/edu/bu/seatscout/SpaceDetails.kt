@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun Details(area: StudyArea, state: ScoutState, favorite: Boolean, saved: Boolean, showTransit: Boolean, heroMotion: Modifier,
-    onBack: () -> Unit, onFavorite: () -> Unit, onOpenMap: (MapWalk?) -> Unit, onReport: () -> Unit) {
+    onBack: () -> Unit, onFavorite: () -> Unit, onOpenMap: (MapWalk?) -> Unit, onReport: () -> Unit, comments: @Composable () -> Unit) {
     val context = LocalContext.current
     var actionError by rememberSaveable { mutableStateOf<String?>(null) }
     fun openLink(uri: Uri, error: String) {
@@ -35,7 +35,7 @@ internal fun Details(area: StudyArea, state: ScoutState, favorite: Boolean, save
         }
     }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Page(Modifier.safeDrawingPadding()) {
+        Page(Modifier.safeDrawingPadding().imePadding()) {
             val photo = libraryPhoto(area)
             SpaceHero(area, photo, favorite, heroMotion, onBack, onFavorite)
             campusCoordinates[area.address]?.let { origin ->
@@ -43,11 +43,15 @@ internal fun Details(area: StudyArea, state: ScoutState, favorite: Boolean, save
             }
             DetailPanel {
                 Heading("Observed conditions")
+                if (state.refreshFailed) {
+                    Muted("Couldn’t refresh reports. Showing saved conditions; retrying shortly.")
+                }
                 Conditions(state, area)
                 if (saved) Text("Report submitted successfully.", color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 GlassButton(onReport, Modifier.fillMaxWidth(), prominent = true) { Text("Update conditions") }
             }
+            comments()
             Heading("About this space")
             if (area.description.isNotBlank()) {
                 Text(area.description, style = MaterialTheme.typography.bodyLarge)

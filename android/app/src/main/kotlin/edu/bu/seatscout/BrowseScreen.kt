@@ -186,7 +186,8 @@ internal fun Browse(
                                                     openMap(match.area.campus, match.area.id, match.roomNamed)
                                                 }
                                             }
-                                            if (!filtered && !keyboardOpen && onRewards != null) {
+                                            if (BuildConfig.ENABLE_CONTRIBUTOR_REWARDS &&
+                                                !filtered && !keyboardOpen && onRewards != null) {
                                                 TextButton(onClick = onRewards) { Text("Contributor rewards") }
                                             }
                                             if (areas.isNotEmpty()) {
@@ -217,6 +218,11 @@ internal fun Browse(
                                             }
                                         }
                                     }
+                                }
+                            }
+                            if (state.refreshFailed) {
+                                item("reportRefreshStatus") {
+                                    Muted("Couldn’t refresh reports. Showing saved conditions; retrying shortly.")
                                 }
                             }
                             if (places.isEmpty()) {

@@ -15,6 +15,7 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.tween
+import androidx.activity.viewModels
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -23,22 +24,28 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import kotlinx.coroutines.delay
+import edu.bu.seatscout.data.COMMENT_AUTH_HOST
+import edu.bu.seatscout.data.COMMENT_AUTH_SCHEME
+
+private const val DETAILS_ROUTE = "details/{areaId}?transit={transit}"
+internal const val REPORT_POLL_INTERVAL_MS = 30_000L
 
 private val Burgundy = Color(0xFF781D3B)
 private val Rose = Color(0xFFF7E5EB)
@@ -64,11 +71,13 @@ private val darkPalette = darkColorScheme(
 
 class MainActivity : ComponentActivity() {
     private var reminderLink by mutableStateOf<Uri?>(null)
+    private val model: ScoutViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (intent.action == "edu.bu.seatscout.OPEN_REMINDER") reminderLink = intent.data
         enableEdgeToEdge()
+        if (savedInstanceState == null) handleCommentSignIn(intent)
         setContent {
             val dark = isSystemInDarkTheme()
             SideEffect {
@@ -78,20 +87,45 @@ class MainActivity : ComponentActivity() {
                 }
             }
             MaterialTheme(colorScheme = if (dark) darkPalette else lightPalette) {
-                ScoutNavigation(viewModel(), reminderLink) { reminderLink = null }
+                val snackbar = remember { SnackbarHostState() }
+                LaunchedEffect(model) {
+                    model.commentSignInMessages.collect { snackbar.showSnackbar(it) }
+                }
+                Box(Modifier.fillMaxSize()) {
+                    ScoutNavigation(model, reminderLink) { reminderLink = null }
+                    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+                }
             }
         }
     }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == "edu.bu.seatscout.OPEN_REMINDER") reminderLink = intent.data
+        handleCommentSignIn(intent)
+    }
+
+    private fun handleCommentSignIn(intent: Intent) {
+        val redirect = intent.data ?: return
+        if (intent.action != Intent.ACTION_VIEW ||
+            redirect.scheme != COMMENT_AUTH_SCHEME || redirect.encodedAuthority != COMMENT_AUTH_HOST ||
+            !redirect.path.isNullOrEmpty()) return
+        model.completeCommentSignIn(redirect.getQueryParameters("code").singleOrNull()?.takeIf { it.isNotBlank() })
     }
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun ScoutNavigation(model: ScoutViewModel, reminder: Uri?, onReminderOpened: () -> Unit) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    //Poll every 30 seconds and refresh the cache
+    LaunchedEffect(model, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                model.refreshReports()
+                delay(REPORT_POLL_INTERVAL_MS)
+            }
+        }
+    }
     val nav = rememberNavController()
     val state by model.state.collectAsStateWithLifecycle()
     val favorites by model.favorites.collectAsStateWithLifecycle()
@@ -157,7 +191,7 @@ private fun ScoutNavigation(model: ScoutViewModel, reminder: Uri?, onReminderOpe
             }
             composable("rewards") { RewardsScreen { nav.popBackStack() } }
             composable(
-                "details/{areaId}?transit={transit}",
+                DETAILS_ROUTE,
                 arguments = listOf(navArgument("transit") {
                     type = NavType.BoolType
                     defaultValue = false
@@ -170,6 +204,7 @@ private fun ScoutNavigation(model: ScoutViewModel, reminder: Uri?, onReminderOpe
                 }
                 val opensTransit = entry.arguments?.getBoolean("transit") == true
                 val motion = if (opensTransit) Modifier else shared.roomBounds(area.id, this)
+                val commentsModel: CommentsViewModel = viewModel(viewModelStoreOwner = entry)
                 Details(area, state, area.id in favorites, savedArea == area.id,
                     showTransit = opensTransit, heroMotion = motion,
                     onBack = { nav.popBackStack() },
@@ -184,7 +219,23 @@ private fun ScoutNavigation(model: ScoutViewModel, reminder: Uri?, onReminderOpe
                         model.saveError.value = false
                         model.savedArea.value = null
                         nav.navigate("report/${Uri.encode(area.id)}") { launchSingleTop = true }
+                    },
+                    comments = {
+                        CommentPreview(commentsModel) { write ->
+                            nav.navigate("comments/${Uri.encode(area.id)}/$write") { launchSingleTop = true }
+                        }
                     })
+            }
+            composable("comments/{areaId}/{write}") { entry ->
+                val area = areas.firstOrNull { it.id == entry.arguments?.getString("areaId") }
+                if (area == null) {
+                    CatalogDestination(areasLoading, areasError, model::loadStudyAreas) { nav.popBackStack() }
+                    return@composable
+                }
+                val owner = remember(entry) { nav.getBackStackEntry(DETAILS_ROUTE) }
+                CommentThread(area, viewModel(viewModelStoreOwner = owner),
+                    startWriting = entry.arguments?.getString("write") == "true",
+                    onBack = { if (nav.currentBackStackEntry == entry) nav.popBackStack() })
             }
             composable("report/{areaId}") { entry ->
                 val area = areas.firstOrNull { it.id == entry.arguments?.getString("areaId") }
